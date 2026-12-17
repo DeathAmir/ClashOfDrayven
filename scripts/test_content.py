@@ -20,7 +20,7 @@ def manifest():
 
 with tempfile.TemporaryDirectory(prefix='Dawn server ') as folder:
     tmp=Path(folder)
-    for name in ('server.py','catalog.json','content_packs.py'):
+    for name in ('server.py','catalog.json','content_packs.py','combat.py','payments.py','gameplay.lua'):
         shutil.copy(root/'server'/name,tmp)
     source=root/'android/app/src/main/assets/dawn'
     target=tmp/'content'
@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix='Dawn server ') as folder:
                 break
             except OSError:time.sleep(.2)
         else:raise TimeoutError('No server response')
-        assert len(first)==19, first
+        assert len(first)==20, first
         for name,entry in first.items():
             raw=(target/(name+('.lua' if name=='rules' else '.webp'))).read_bytes()
             assert entry['hash']==hashlib.sha256(raw).hexdigest()

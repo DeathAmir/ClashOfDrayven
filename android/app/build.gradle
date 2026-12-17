@@ -9,9 +9,19 @@ android {
         applicationId 'ir.irautox.clashofdrayven'
         minSdk 24
         targetSdk 35
-        versionCode 90100
+        versionCode 100000
         ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
         externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_static" } }
-        versionName '9.1.0'
+        versionName '10.0.0'
     }
 }
+
+def atlasDir = layout.buildDirectory.dir("packed-assets")
+tasks.register("packAtlas", Exec) {
+    inputs.dir("src/main/assets")
+    inputs.file("../../scripts/atlas.py")
+    outputs.dir(atlasDir)
+    commandLine "python3", "../../scripts/atlas.py", "src/main/assets", atlasDir.get().asFile
+}
+android.sourceSets.main.assets.setSrcDirs([atlasDir])
+tasks.named("preBuild").configure { dependsOn("packAtlas") }

@@ -1,0 +1,6 @@
+{
+  "enabled": false,
+  "merchant_id": "",
+  "public_origin": "https://irautox.ir",
+  "prices_irr": {"diamonds": 500000, "harvest": 300000}
+}

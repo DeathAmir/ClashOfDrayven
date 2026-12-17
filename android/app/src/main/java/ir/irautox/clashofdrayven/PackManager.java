@@ -12,8 +12,28 @@ import java.util.*;
 import java.util.zip.*;
 
 final class PackManager {
+    private static InputStream atlas(Context c,String key)throws IOException{
+        try(DataInputStream in=new DataInputStream(c.getAssets().open("world.atlas",android.content.res.AssetManager.ACCESS_RANDOM))){
+            if(in.readInt()!=0x49525831)throw new IOException("Atlas format");
+            int count=in.readInt(),offset=0;
+            if(count<1||count>128)throw new IOException("Atlas index");
+            for(int i=0;i<count;i++){
+                byte[] name=new byte[20];in.readFully(name);
+                int size=in.readInt();
+                if(size<=0||size>8400000)throw new IOException("Atlas size");
+                if(key.equals(new String(name,"US-ASCII").trim())){
+                    int skip=offset+24*(count-1-i);
+                    if(in.skipBytes(skip)!=skip)throw new EOFException();
+                    byte[] data=new byte[size];in.readFully(data);
+                    return new ByteArrayInputStream(data);
+                }
+                offset+=size;
+            }
+            throw new IOException("Missing atlas entry");
+        }
+    }
     interface Progress { void update(int percent,String stage); }
-    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages","kings","fx","barracks","hud","town","military","defenses","loot","magic","rules"};
+    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages","kings","fx","barracks","hud","town","military","defenses","loot","magic","market","rules"};
     private static final List<String> ICONS=Arrays.asList("attack","shop","army","clan","profile","builder","chat","star","gold","elixir","gem","settings","eagle","scroll","fire","shield");
     private static final List<String> CITY=Arrays.asList("townhall","goldmine","elixircollector","goldstorage","elixirstorage","barracks","armycamp","cannon","archertower","mortar","airdefense","wall","clancastle","pine","rocks","fountain");
     private static final List<String> TROOPS=Arrays.asList("vanguard","ranger","rogue","breaker","brute","mage","guardian","mist","healer","stormcaller");
@@ -49,7 +69,7 @@ final class PackManager {
         try{
             String id=pm.active.get("rules");
             if(id==null||!pm.file(id).isFile()||!pm.loadRules(pm.file(id),true)){
-                try(InputStream input=pm.app.getAssets().open("dawn/rules.z")){
+                try(InputStream input=atlas(pm.app,"rules")){
                     NativeBridge.configure(readBytes(input,4096),true);
                 }
             }
@@ -160,7 +180,7 @@ final class PackManager {
             int size=spec.getInt("bytes");
             if(!digest.matches("[0-9a-f]{64}")||size<32||size>8388608)throw new IOException("Bad metadata");
             progress.update(10+i*75/NAMES.length,"بررسی بسته "+(i+1)+" از "+NAMES.length);
-            try(InputStream local=name.equals("rules")?new InflaterInputStream(app.getAssets().open("dawn/rules.z")):app.getAssets().open("dawn/"+name+".webp")){
+            try(InputStream local=new InflaterInputStream(atlas(app,name))){
                 if(digest.equals(hash(local)))continue;
             }
             if(!valid(name,file(digest),digest,size)){
@@ -185,7 +205,7 @@ final class PackManager {
     }
 
     static Bitmap bundled(Context c,String name){
-        try(InputStream in=c.getAssets().open("dawn/"+name+".webp")){return BitmapFactory.decodeStream(in);}
+        try(InputStream in=new InflaterInputStream(atlas(c,name))){return BitmapFactory.decodeStream(in);}
         catch(IOException e){throw new IllegalStateException(name,e);}
     }
 

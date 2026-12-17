@@ -6,6 +6,7 @@ import java.util.*;
 final class GameModel {
     int kings=0;
     int gold=7000,elixir=7000,gems=250,xp=0,level=1,points=1000,playerId=0,townHallLevel=1;
+    String raidNotice="";
     boolean tutorialDone=false,starterGiftClaimed=false,online=false;
     final ArrayList<Building> buildings=new ArrayList<>();
     final LinkedHashMap<String,Integer> units=new LinkedHashMap<>();
@@ -15,6 +16,7 @@ final class GameModel {
     static GameModel from(JSONObject root)throws JSONException{
         JSONObject s=root.has("state")?root.getJSONObject("state"):root;GameModel m=new GameModel();
         JSONObject user=root.optJSONObject("user");if(user!=null){m.playerId=user.optInt("id",0);m.username=user.optString("username",m.username);m.points=user.optInt("points",m.points);}
+        if(s.has("revenge"))m.raidNotice=s.optString("attacker")+" • "+s.optInt("damage")+"٪ تخریب";
         m.kings=s.optInt("kings",0);m.gold=s.optInt("gold",7000);m.elixir=s.optInt("elixir",7000);m.gems=s.optInt("gems",250);m.xp=s.optInt("xp",0);m.level=Math.max(1,s.optInt("level",1));m.points=s.optInt("points",m.points);m.playerId=s.optInt("playerId",m.playerId);m.username=s.optString("username",m.username);m.tutorialDone=s.optBoolean("tutorialDone",false);m.starterGiftClaimed=s.optBoolean("starterGiftClaimed",false);
         m.buildings.clear();JSONArray bs=s.optJSONArray("buildings");if(bs!=null)for(int i=0;i<bs.length();i++){JSONObject b=bs.getJSONObject(i);m.buildings.add(new Building(b.optString("instanceId",UUID.randomUUID().toString()),b.optString("definitionId","townhall"),b.optInt("x",9),b.optInt("y",9),Math.max(1,b.optInt("level",1))));}
         if(m.buildings.stream().noneMatch(b->"townhall".equals(b.id)))m.buildings.add(new Building("starter-townhall","townhall",9,9,1));

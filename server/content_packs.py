@@ -7,7 +7,7 @@ import re
 import zlib
 from pathlib import Path
 
-NAMES = ('city','army','heroes','mages','panels','title','icons','valley','loading','kings','fx','barracks','hud','town','military','defenses','loot','magic','rules')
+NAMES = ('city','army','heroes','mages','panels','title','icons','valley','loading','kings','fx','barracks','hud','town','military','defenses','loot','magic','market','rules')
 LIMIT = 8*1024*1024
 
 def validate(name,data):

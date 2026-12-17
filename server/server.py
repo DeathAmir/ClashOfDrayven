@@ -1,4 +1,5 @@
-"""Drayven HTTP game server. Use dedicated test credentials."""
+"""Drayven Game API behind a local HTTPS reverse proxy."""
+import payments,combat
 import shutil, threading, sys
 from collections import OrderedDict, deque
 import base64, hashlib, hmac, json, os, secrets, sqlite3, time, struct
@@ -7,6 +8,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
+CFG=payments.config(ROOT)
 CAT = json.loads((ROOT/'catalog.json').read_text(encoding='utf-8-sig'))
 BUILD = {v['id']:v for v in CAT['buildings']}
 UNITS = {v['id']:v for v in CAT['units']}
@@ -73,12 +75,25 @@ def route(db,path,b,headers,method,url,raw):
     s['tick']+=ticks*1.8
     for v in bs:
         c={'goldmine':'gold','elixircollector':'elixir'}.get(v['definitionId'])
-        if c:s[c]=min(9999999,s[c]+min(16000,ticks)*(2+2*v['level']))
+        if c:s[c]=max(s[c],min(9999999,s[c]+min(16000,ticks)*(2+2*v["level"])))
     def spend(c,n):
         check(s[c]>=n,'not_enough_resources')
         s[c]-=n
     result={}
-    if path=='state' and method=='PUT':
+    if path=='shop':
+        return dict(prices=CFG['prices_irr'] if CFG else {},gear=s.get('gear',False))
+    if path=='payment/start':
+        check(method=='POST')
+        check(CFG and CFG["prices_irr"].get(b["sku"])==b["amount"],"price_changed")
+        return payments.reserve(q,CFG,uid,b['sku'])
+    if path=='payment/check':
+        check(method=='POST')
+        return dict(verifyOrder=b['order'],owner=uid)
+    if path=='shop/buy' and b.get('sku')=='banner':
+        check(not s.get('gear'))
+        spend('gems',40)
+        s['gear']=True
+    elif path=='state' and method=='PUT':
         new=b['state']['buildings']
         check(len(bs)<400 and len(new)==len(bs)+1 and new[:-1]==bs)
         v=new[-1]
@@ -132,24 +147,33 @@ def route(db,path,b,headers,method,url,raw):
             s["gems"]+=25
     elif path=='battle/matchmake':
         check(sum(army.values())>0)
-        enemy=q('select state from users where id!=? order by random() limit 1',(uid,)).fetchone()
+        enemy=q('select id,name,state from users where id=? and id!=?',(s.get('revenge',0),uid)).fetchone()
+        revenge=bool(enemy)
+        if not enemy:enemy=q('select id,name,state from users where id!=? order by random() limit 1',(uid,)).fetchone()
         check(enemy,'no_opponent')
+        base=json.loads(enemy['state'])['buildings']
         mid=secrets.token_hex(16)
-        q('update users set match=?,started=? where id=?',(mid,now,uid))
-        result=dict(matchId=mid,defender=dict(state=dict(buildings=json.loads(enemy[0])['buildings'])))
+        snapshot=dict(id=mid,base=base,army=army,level=s['level'],kings=s.get('kings',0),
+                      gear=s.get('gear',False),enemy=enemy['id'])
+        q('update users set match=?,started=? where id=?',(json.dumps(snapshot),now,uid))
+        result=dict(matchId=mid,revenge=revenge,opponent=enemy['name'],skin=enemy['id']%3,
+                    defender=dict(state=dict(buildings=base)))
     elif path=='battle/finish':
-        check(row['match'] and row['match']==b['matchId'] and 0<=now-row['started']<=600)
-        remaining=b["remaining"]
-        check(all(type(remaining[k]) is int and 0<=remaining[k]<=v for k,v in army.items()))
-        check(not b["destruction"] or any(remaining[k]<v for k,v in army.items()))
-        for k in army:army[k]=remaining[k]
-        d,t=b['destruction'],b['stars']
-        check(type(d)==type(t)==int and 0<=d<=100 and int(d>=50)+int(d==100)<=t<=int(d>=50)+int(d==100)+int(d>0))
+        check(method=='POST' and row['match'] and row['match'].startswith('{') and 0<=now-row['started']<=600)
+        snapshot=json.loads(row['match'])
+        check(snapshot['id']==b['matchId'] and set(b)=={'matchId','deploy'})
+        result=combat.play(ROOT,snapshot,b['deploy'],UNITS,army)
+        d,t=result['destruction'],result['stars']
         q('update users set match=null where id=?',(uid,))
-        s['gold']+=(1200+130*s['level'])*d//100+t*180
-        s['elixir']+=(1000+110*s['level'])*d//100+t*150
+        s['gold']+=result['gold']
+        s['elixir']+=result['elixir']
         s['points']=max(0,s['points']+t*24+d//5-15)
         s['xp']+=20+d+t*20
+        s.pop('revenge',None)
+        target=snapshot['enemy']
+        defender=json.loads(q('select state from users where id=?',(target,)).fetchone()[0])
+        defender.update(revenge=uid,attacker=row['name'],damage=d)
+        q('update users set state=? where id=?',(json.dumps(defender),target))
     elif path=='clans/join':
         check(not s.get('clan'))
         clan=q('select name,tag from clans where tag=?',(b['tag'],)).fetchone()
@@ -225,9 +249,14 @@ class API(BaseHTTPRequestHandler):
     recent=OrderedDict()
     lock=threading.Lock()
 
+    def log_request(self,code='-',size='-'):
+        self.log_message('%s %s %s',self.command,urlsplit(self.path).path,code)
+
     def allowed(self,path):
         auth=path in ('/api/v1/login','/api/v1/register')
-        key=(self.client_address[0],auth)
+        peer=self.client_address[0]
+        if peer=='127.0.0.1':peer=self.headers.get('X-Forwarded-For',peer).split(',')[-1].strip()
+        key=(peer,auth)
         with self.lock:
             now=time.monotonic()
             history=self.recent.setdefault(key,deque())
@@ -259,6 +288,25 @@ class API(BaseHTTPRequestHandler):
                     self.end_headers()
                     shutil.copyfileobj(stream,self.wfile)
                 return
+            if path=='/payment/return':
+                query=parse_qs(urlsplit(self.path).query)
+                message='پرداخت لغو شد'
+                if query.get('Status')==['OK']:
+                    try:
+                        receipt=payments.verify(DB,CFG,query['order'][0],query['Authority'][0])
+                        message='خرید ثبت شد • کد پیگیری '+receipt['ref']
+                    except (ValueError,KeyError,sqlite3.Error):
+                        message='پرداخت تأیید نشد. در فروشگاه دوباره بررسی کنید.'
+                page=('<html lang="fa" dir="rtl"><meta charset="utf-8"><meta name="viewport" content="width=device-width">'
+                      '<body style="background:#102737;color:#ffd782;text-align:center;padding:12%"><h1>'+message+
+                      '</h1><a style="color:white" href="irautox://return">بازگشت به طلوع عصر باستان</a></body></html>').encode()
+                self.send_response(200)
+                self.send_header('Content-Type','text/html; charset=utf-8')
+                self.send_header('Cache-Control','no-store')
+                self.send_header('Referrer-Policy','no-referrer')
+                self.end_headers()
+                self.wfile.write(page)
+                return
             if path=='/health':result={}
             elif path=='/content/v2/manifest':
                 result=dict(format=2,files=PACKS.refresh())
@@ -275,6 +323,8 @@ class API(BaseHTTPRequestHandler):
                     db.row_factory=sqlite3.Row
                     db.execute('begin immediate')
                     result=route(db,path[8:],body,self.headers,self.command,self.path,raw)
+                if 'checkout' in result:result=payments.checkout(DB,CFG,result['checkout'])
+                if 'verifyOrder' in result:result=payments.verify(DB,CFG,result['verifyOrder'],None,result['owner'])
             result['ok']=True
         except sqlite3.IntegrityError:
             code,result=409,dict(ok=False,error='username_or_email_exists')
@@ -290,6 +340,7 @@ class API(BaseHTTPRequestHandler):
 
 if __name__=='__main__':
     with sqlite3.connect(DB) as db:
+        db.executescript(payments.SCHEMA)
         db.executescript('''
         create table if not exists users(id integer primary key,name text unique collate nocase,email text unique collate nocase,salt blob,pw blob,state text,token text,key blob,expires int,match text,started int,pending text,secret text);
         create table if not exists seen(nonce text primary key,ts int);
@@ -297,4 +348,4 @@ if __name__=='__main__':
         create table if not exists clans(tag text primary key,name text);
         ''')
     print('HTTP :8456 | game packs:',len(PACKS.refresh()),flush=True)
-    GameServer((os.getenv('HOST','0.0.0.0'),8456),API).serve_forever()
+    GameServer((os.getenv('HOST','127.0.0.1'),8456),API).serve_forever()

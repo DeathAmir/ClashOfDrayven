@@ -15,6 +15,7 @@ def call(path,b=None,method=None,bad=False):
     except urllib.error.HTTPError as ex:r=json.load(ex)
     assert r['ok']!=bad,r
     return r
+sessions=[]
 tag=uuid.uuid4().hex[:8]
 for _ in range(2):
     session=None
@@ -24,6 +25,7 @@ for _ in range(2):
     call('logout',{})
     session=None
     session=call('login',body)
+    sessions.append(session)
     s=call('tutorial/complete',{})['state']
     assert call('tutorial/complete',{})['state']['gold']==10000
     s['buildings'].append(dict(instanceId='new',definitionId='barracks',x=7,y=7,level=1))
@@ -54,22 +56,37 @@ for _ in range(2):
     card=call('player?id='+str(msg['playerId']))['player']
     assert set(card)=={'username','level','points','hall','clan','kings'} and card['username']==msg['username']
     call('player?id=0',bad=True)
+assert call("shop")["prices"]=={}
 m=call('battle/matchmake',{})
 b=dict(matchId=m['matchId'],remaining=dict(guardian=0,mage=1),stars=3,destruction=100)
-assert call('battle/finish',b)['state']['units']['guardian']==0
 call('battle/finish',b,bad=True)
+call('payment/start',dict(sku='diamonds',amount=1),bad=True)
+b=dict(matchId=m['matchId'],deploy=[dict(id='guardian',x=.5,y=.4)])
+report=call('battle/finish',b)
+assert report['state']['units']['guardian']==0 and report['frames'] and report['stars']==3
+call('battle/finish',b,bad=True)
+session=sessions[0]
+revenge=call("battle/matchmake",{})
+assert revenge["revenge"] and revenge["opponent"]==name
 a=zipfile.ZipFile('releases/Drayven.apk')
 assert not any('CLDRYPK' in name for name in a.namelist())
 files=json.load(urllib.request.urlopen(url+'/content/v2/manifest'))['files']
-assert len(files)==19
+assert len(files)==20
+import struct
+assert not any(v.startswith('assets/dawn/') for v in a.namelist())
+stream=io.BytesIO(a.read('assets/world.atlas'))
+assert stream.read(8)==struct.pack('>4sI',b'IRX1',len(files))
+index=[struct.unpack('>20sI',stream.read(24)) for _ in files]
+entries={name.rstrip(bytes(1)).decode():zlib.decompress(stream.read(size)) for name,size in index}
+assert not stream.read()
 for name,item in files.items():
     if name=='rules':
-        data=zlib.decompress(a.read('assets/dawn/rules.z'))
+        data=entries[name]
         data=data.replace(b'\r\n',b'\n')
     else:
-        data=a.read('assets/dawn/'+name+'.webp')
+        data=entries[name]
         Image.open(io.BytesIO(data)).verify()
     assert hashlib.sha256(data).hexdigest()==item['hash']
-assert b'irautox.ir:8456' in a.read('classes.dex')
+assert b'irautox.ir:443' in a.read('classes.dex')
 assert json.load(urllib.request.urlopen(url+'/health'))['ok']
 print('Game API and bundled artwork match the content server')

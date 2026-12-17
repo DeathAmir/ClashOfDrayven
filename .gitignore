@@ -20,3 +20,4 @@ server/content/*.png
 build-native/
 server/content/*.webp
 server/content/rules.*
+/server/payments.json

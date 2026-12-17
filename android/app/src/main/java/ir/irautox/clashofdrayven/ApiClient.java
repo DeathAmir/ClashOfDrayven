@@ -34,7 +34,9 @@ final class ApiClient {
     JSONObject train(String unitId,int count)throws Exception{return request("POST","/api/v1/army/train",new JSONObject().put("unitId",unitId).put("count",Math.max(1,Math.min(20,count))),true);}
     JSONObject tutorialComplete()throws Exception{return request("POST","/api/v1/tutorial/complete",new JSONObject(),true);}
     JSONObject matchmake()throws Exception{return request("POST","/api/v1/battle/matchmake",new JSONObject(),true);}
-    JSONObject finishBattle(String matchId,int destruction,int stars,JSONObject remaining)throws Exception{return request("POST","/api/v1/battle/finish",new JSONObject().put("matchId",matchId).put("destruction",destruction).put("stars",stars).put("remaining",remaining),true);}
+    JSONObject finishBattle(String id,JSONArray deploy)throws Exception{return request("POST","/api/v1/battle/finish",new JSONObject().put("matchId",id).put("deploy",deploy),true);}
+    JSONObject payment(String sku,long amount)throws Exception{return request("POST","/api/v1/payment/start",new JSONObject().put("sku",sku).put("amount",amount),true);}
+    JSONObject verifyOrder(String id)throws Exception{return request("POST","/api/v1/payment/check",new JSONObject().put("order",id),true);}
     JSONObject shop()throws Exception{return request("GET","/api/v1/shop",null,true);}
     JSONObject buy(String sku)throws Exception{return request("POST","/api/v1/shop/buy",new JSONObject().put("sku",sku),true);}
     JSONObject beginTotp()throws Exception{return request("POST","/api/v1/2fa/begin",new JSONObject(),true);}

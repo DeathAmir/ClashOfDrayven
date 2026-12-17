@@ -13,11 +13,70 @@ final class BattleView extends View {
     private final PackManager packs;private final GameModel model;private final Listener listener;private final String playerName;private final ArrayList<Enemy>enemies=new ArrayList<>();private final ArrayList<Fighter>fighters=new ArrayList<>();private final ArrayList<Card>cards=new ArrayList<>();private final Typeface dry;
     private String selected;private long started=System.currentTimeMillis(),lastFrame=System.nanoTime();private boolean ended=false,townHallDown=false,rewardApplied=false;private final RectF returnButton=new RectF();private int finalStars,finalDestruction,finalGold,finalElixir;
     BattleView(Context c,GameModel m,PackManager p,String n,Listener l){this(c,m,p,n,null,l);}
-    BattleView(Context context,GameModel model,PackManager packs,String playerName,JSONObject match,Listener listener){super(context);this.model=model;this.packs=packs;this.playerName=playerName==null?"فرمانده":playerName;this.listener=listener;this.dry=packs.font();setLayerType(View.LAYER_TYPE_SOFTWARE,null);setLayoutDirection(View.LAYOUT_DIRECTION_RTL);if(!createFromMatch(match))createEnemyBase();Collections.sort(enemies,(a,b)->Float.compare(a.y,b.y));setFocusable(true);}
+    BattleView(Context context,GameModel model,PackManager packs,String playerName,JSONObject match,Listener listener){super(context);this.model=model;skin=match==null?0:match.optInt("skin");this.packs=packs;this.playerName=playerName==null?"فرمانده":playerName;this.listener=listener;this.dry=packs.font();setLayerType(View.LAYER_TYPE_SOFTWARE,null);setLayoutDirection(View.LAYOUT_DIRECTION_RTL);if(!createFromMatch(match))createEnemyBase();Collections.sort(enemies,(a,b)->Float.compare(a.y,b.y));setFocusable(true);}
     private boolean createFromMatch(JSONObject match){try{if(match==null)return false;JSONObject defender=match.optJSONObject("defender");JSONObject state=defender==null?null:defender.optJSONObject("state");JSONArray bs=state==null?null:state.optJSONArray("buildings");if(bs==null||bs.length()==0)return false;for(int i=0;i<bs.length()&&i<400;i++){JSONObject b=bs.getJSONObject(i);String id=b.optString("definitionId","townhall");int x=b.optInt("x",9),y=b.optInt("y",9),level=Math.max(1,b.optInt("level",1));float nx=.50f+(x-y)*.018f,ny=.17f+(x+y)*.0156f;enemies.add(new Enemy(id,nx,ny,level,NativeBridge.enemyHp(id,Math.max(model.level,level))));}return!enemies.isEmpty();}catch(Exception ex){enemies.clear();return false;}}
     private void createEnemyBase(){String[]ids={"townhall","cannon","archertower","goldmine","elixircollector","mortar","goldstorage","elixirstorage","barracks","armycamp","clancastle","airdefense"};float[][]pos={{.50f,.42f},{.29f,.33f},{.70f,.31f},{.37f,.56f},{.64f,.58f},{.50f,.25f},{.22f,.49f},{.78f,.49f},{.41f,.28f},{.59f,.29f},{.50f,.58f},{.76f,.28f}};for(int i=0;i<ids.length;i++)enemies.add(new Enemy(ids[i],pos[i][0],pos[i][1],Math.max(1,model.level/3),NativeBridge.enemyHp(ids[i],model.level)));}
-    @Override protected void onDraw(Canvas c){super.onDraw(c);c.scale(densityScale(),densityScale());long n=System.nanoTime();float dt=Math.min(.05f,(n-lastFrame)/1_000_000_000f);lastFrame=n;if(!ended)update(dt);int w=logicalWidth(),h=logicalHeight();drawField(c,w,h);drawEnemies(c,w,h);drawFighters(c,w,h);drawShots(c,w,h);drawHits(c,w,h);drawTop(c,w,h);drawTroopBar(c,w,h);if(ended)drawResult(c,w,h);else postInvalidateOnAnimation();}
+    @Override protected void onDraw(Canvas c){super.onDraw(c);c.scale(densityScale(),densityScale());long n=System.nanoTime();float dt=Math.min(.05f,(n-lastFrame)/1_000_000_000f);lastFrame=n;if(!ended){if(model.online)playback(dt);else update(dt);}int w=logicalWidth(),h=logicalHeight();drawField(c,w,h);drawEnemies(c,w,h);drawFighters(c,w,h);drawShots(c,w,h);drawHits(c,w,h);drawTop(c,w,h);drawTroopBar(c,w,h);if(ended)drawResult(c,w,h);else{
+        if(model.online&&response==null){
+            send.set(w-236,h*.68f,w-24,h*.80f);
+            p.setColor(0xff146953);c.drawRoundRect(send,14,14,p);
+            text(c,busy?"در انتظار سرور":fighters.isEmpty()?"بازگشت":"آغاز حمله • "+fighters.size(),send.centerX(),send.centerY()+6,18,Color.WHITE,Paint.Align.CENTER);
+        }
+        postInvalidateOnAnimation();
+    }}
     private float[] unitRows=new float[0],targetRows=new float[0];
+    private int skin,frame;
+    private final ColorFilter[] tint={null,new LightingColorFilter(0xffbfdfff,0x00001020),new LightingColorFilter(0xffffb699,0x00200800)};
+    private final RectF send=new RectF();
+    private boolean busy;
+    private JSONObject response;
+    private float elapsed;
+    void play(JSONObject result){response=result;started=System.currentTimeMillis();}
+    private void playback(float dt){
+        if(response==null)return;
+        advanceHits(dt);
+        for(int i=shots.size()-1;i>=0;i--){
+            Shot shot=shots.get(i);shot.age+=dt;if(shot.age>=shot.flight)shots.remove(i);
+        }
+        for(Fighter f:fighters){f.strike=Math.max(0,f.strike-dt);if(f.dead)f.age+=dt;}
+        for(Enemy e:enemies)if(e.dead)e.age+=dt;
+        JSONArray frames=response.optJSONArray("frames");
+        elapsed+=dt;
+        if(frame>=frames.length()){
+            if(elapsed<.72f)return;
+            finalGold=response.optInt("gold");finalElixir=response.optInt("elixir");
+            finalStars=response.optInt("stars");finalDestruction=response.optInt("destruction");
+            ended=rewardApplied=true;return;
+        }
+        JSONArray sample=frames.optJSONArray(frame);
+        JSONArray positions=sample.optJSONArray(0);
+        for(int i=0;i<positions.length();i++){
+            JSONArray v=positions.optJSONArray(i);
+            Fighter f=fighters.get(i);
+            float x=(float)v.optDouble(0),y=(float)v.optDouble(1);
+            float t=Math.min(1,dt/Math.max(.001f,.25f-elapsed+dt));
+            if(x!=f.x)f.dir=x<f.x?'l':'r';
+            f.x+=(x-f.x)*t;f.y+=(y-f.y)*t;
+            f.hp=(float)v.optDouble(2);
+            if(f.hp<=0&&!f.dead){f.dead=true;f.age=0;sound("death");}
+        }
+        if(elapsed<.25f)return;
+        elapsed-=.25f;frame++;
+        JSONArray actions=sample.optJSONArray(2);
+        for(int i=0;i<actions.length();i++){
+            JSONArray event=actions.optJSONArray(i);
+            Fighter f=fighters.get(event.optInt(0));Enemy e=enemies.get(event.optInt(1));
+            int damage=event.optInt(2);
+            if(damage==0){shots.add(new Shot(e,f,0));sound("cannon");}
+            else{f.strike=.32f;f.tx=e.x;f.ty=e.y;hits.add(new Hit(f,e,damage));sound(f.id);}
+        }
+        JSONArray changes=sample.optJSONArray(1);
+        for(int i=0;i<changes.length();i++){
+            JSONArray v=changes.optJSONArray(i);Enemy e=enemies.get(v.optInt(0));
+            e.hp=(float)v.optDouble(1);
+            if(e.hp<=0&&!e.dead){e.dead=true;sound("collapse");}
+        }
+    }
     private float victoryDelay;
     private void sound(String key){((MainActivity)getContext()).sounds.hit(key);}
     private void update(float dt){
@@ -111,7 +170,7 @@ final class BattleView extends View {
             float before=hit.age;
             hit.age+=dt;
             // Melee was resolved by the native step. Ranged damage lands once.
-            if(before<hit.flight&&hit.age>=hit.flight){
+            if(!model.online&&before<hit.flight&&hit.age>=hit.flight){
                 Enemy target=hit.target;
                 if(!target.dead)target.hp=Math.max(0,target.hp-hit.damage);
                 if(hit.style[2]>0){
@@ -214,7 +273,9 @@ final class BattleView extends View {
             }
             Bitmap b=packs.building(e.id);
             p.setColor(Color.WHITE);
+            if(skin!=0)p.setColorFilter(tint[skin]);
             if(b!=null)drawBitmapBottom(c,b,x,y+width*.24f,width);
+            p.setColorFilter(null);
             if(e.hp<e.maxHp)health(c,x,y-width*.82f,e.hp/e.maxHp);
         }
     }
@@ -267,7 +328,21 @@ final class BattleView extends View {
     private int destruction(){int dead=0;for(Enemy e:enemies)if(e.dead)dead++;return Math.round(dead*100f/enemies.size());}
     private void endBattle(){if(ended)return;ended=true;finalDestruction=destruction();finalStars=NativeBridge.battleStars(finalDestruction,townHallDown);int[]reward=NativeBridge.battleReward(model.level,finalDestruction,finalStars);finalGold=reward!=null&&reward.length>0?Math.max(0,reward[0]):0;finalElixir=reward!=null&&reward.length>1?Math.max(0,reward[1]):0;rewardApplied=true;invalidate();}
     private void drawResult(Canvas c,int w,int h){p.setColor(0xcc071014);c.drawRect(0,0,w,h,p);RectF panel=new RectF(w*.23f,h*.18f,w*.77f,h*.76f);p.setColor(0xff253740);c.drawRoundRect(panel,30,30,p);p.setColor(Color.WHITE);c.drawBitmap(packs.panel(2),null,panel,p);text(c,finalStars>=1?"پیروزی":"نبرد تمام شد",w/2f,h*.29f,30,Color.WHITE,Paint.Align.CENTER);drawStars(c,w/2f-55,h*.34f,finalStars,34,38);text(c,finalDestruction+"٪ تخریب",w/2f,h*.49f,20,Color.WHITE,Paint.Align.CENTER);text(c,model.online?"ثبت نتیجه با بازگشت به دهکده":"ذخیره در دهکده با بازگشت",w/2f,h*.57f,14,0xffe6f0e4,Paint.Align.CENTER);returnButton.set(w*.38f,h*.63f,w*.62f,h*.71f);p.setColor(0xffd9952c);c.drawRoundRect(returnButton,16,16,p);text(c,"بازگشت",returnButton.centerX(),returnButton.centerY()+6,15,Color.WHITE,Paint.Align.CENTER);}
-    @Override public boolean onTouchEvent(MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_DOWN)return true;float x=e.getX()/densityScale(),y=e.getY()/densityScale();if(victoryDelay>0&&!ended)return true;if(ended){if(returnButton.contains(x,y)&&rewardApplied){rewardApplied=false;listener.finishBattle(finalGold,finalElixir,finalStars,finalDestruction);}return true;}for(Card card:cards)if(card.rect.contains(x,y)){selected=selected!=null&&selected.equals(card.id)?null:card.id;invalidate();return true;}if(y<logicalHeight()*.12f||y>logicalHeight()*.82f||selected==null)return true;int count=model.units.getOrDefault(selected,0);if(count<=0){selected=null;return true;}float nx=Math.max(.07f,Math.min(.93f,x/logicalWidth())),ny=Math.max(.14f,Math.min(.78f,y/logicalHeight()));fighters.add(new Fighter(selected,nx,ny));model.units.put(selected,count-1);if(count-1<=0)selected=null;invalidate();return true;}
+    @Override public boolean onTouchEvent(MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_DOWN)return true;float x=e.getX()/densityScale(),y=e.getY()/densityScale();if(victoryDelay>0&&!ended)return true;if(ended){if(returnButton.contains(x,y)&&rewardApplied){rewardApplied=false;listener.finishBattle(finalGold,finalElixir,finalStars,finalDestruction);}return true;}if(model.online){
+            if(busy||response!=null)return true;
+            if(send.contains(x,y)){
+                if(fighters.isEmpty()){((MainActivity)getContext()).cancelRaid();return true;}
+                busy=true;
+                JSONArray commands=new JSONArray();
+                for(Fighter f:fighters){
+                    Map<String,Object> cmd=new HashMap<>();
+                    cmd.put("id",f.id);cmd.put("x",f.x);cmd.put("y",f.y);commands.put(new JSONObject(cmd));
+                }
+                ((MainActivity)getContext()).resolveRaid(this,commands);return true;
+            }
+            if(fighters.size()>=48)return true;
+        }
+        for(Card card:cards)if(card.rect.contains(x,y)){selected=selected!=null&&selected.equals(card.id)?null:card.id;invalidate();return true;}if(y<logicalHeight()*.12f||y>logicalHeight()*.82f||selected==null)return true;int count=model.units.getOrDefault(selected,0);if(count<=0){selected=null;return true;}float nx=Math.max(.07f,Math.min(.93f,x/logicalWidth())),ny=Math.max(.14f,Math.min(.78f,y/logicalHeight()));fighters.add(new Fighter(selected,nx,ny));model.units.put(selected,count-1);if(count-1<=0)selected=null;invalidate();return true;}
     private void drawBitmapBottom(Canvas c,Bitmap b,float cx,float bottom,float max){float scale=Math.min(max/Math.max(1,b.getWidth()),max/Math.max(1,b.getHeight()));float ww=b.getWidth()*scale,hh=b.getHeight()*scale;c.drawBitmap(b,null,new RectF(cx-ww/2,bottom-hh,cx+ww/2,bottom),p);}
     private void text(Canvas c,String s,float x,float y,float size,int color,Paint.Align align){p.setShader(null);p.setTypeface(dry);p.setColor(color);p.setTextSize(size);p.setTextAlign(align);c.drawText(s,x,y,p);}
     private static final class Enemy{final String id;final float x,y,maxHp;final int level;final float[] defense;float hp,cooldown,age;boolean dead;Enemy(String id,float x,float y,int level,float hp){this.id=id;this.x=x;this.y=y;this.level=level;this.hp=hp;this.maxHp=hp;defense=NativeBridge.buildingCombat(id,level);}}

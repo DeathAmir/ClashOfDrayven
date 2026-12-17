@@ -24,14 +24,14 @@ public final class MainActivity extends Activity implements GameView.Listener {
     private final Runnable onlineRefresh=new Runnable(){public void run(){if(model!=null&&model.online&&api!=null){io.execute(()->{try{GameModel fresh=api.state();main.post(()->{model=fresh;playerName=fresh.username;game.refreshModel(fresh);});}catch(Exception ignored){}});}main.postDelayed(this,15000);}};
 
     @Override protected void onCreate(Bundle b){super.onCreate(b);sounds=new Soundscape(this);sounds.intro();getWindow().setFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN,WindowManager.LayoutParams.FLAG_FULLSCREEN);getWindow().getDecorView().setSystemUiVisibility(5894);SharedPreferences prefs=getPreferences(0);
-        if(!prefs.contains("endpoint74")){
+        if(!prefs.contains("endpointTLS")){
             new SecureSession(this).clear();
-            prefs.edit().putString("endpoint74","irautox.ir:8456").apply();
+            prefs.edit().putString("endpointTLS","irautox.ir:443").apply();
         }
-        NativeBridge.host=prefs.getString("endpoint74","irautox.ir:8456");
+        NativeBridge.host=prefs.getString("endpointTLS","irautox.ir:443");
         offline=new OfflineStore(this);try{vazir=Typeface.createFromAsset(getAssets(),"fonts/vazir.ttf");}catch(Exception ignored){}try{magic=Typeface.createFromAsset(getAssets(),"fonts/irautox_magic_5.ttf");}catch(Exception ignored){}showBrandSplash();main.postDelayed(this::showLoading,1750);}
     @Override protected void onPause(){sounds.resume(false);super.onPause();}
-    @Override protected void onResume(){super.onResume();sounds.resume(true);}
+    @Override protected void onResume(){super.onResume();sounds.resume(true);if(returning){returning=false;checkPayment();}}
     @Override protected void onDestroy(){sounds.close();main.removeCallbacksAndMessages(null);io.shutdownNow();if(currentPanel!=null)currentPanel.dismiss();super.onDestroy();}
 
     private void showBrandSplash(){
@@ -94,20 +94,60 @@ public final class MainActivity extends Activity implements GameView.Listener {
     }
     private int modelSeed(){return(int)(System.currentTimeMillis()/1000L);}
     private void bootstrap(){io.execute(()->{try{progress(6,"آماده‌سازی دشت پارس");packs=PackManager.prepare(this,(p,s)->progress(Math.min(90,p),s));progress(92,"بررسی اتصال به سرور");api=new ApiClient(this);boolean server=false;try{server=api.health().optBoolean("ok",false);}catch(Exception ignored){}progress(97,server?"سرور بازی پاسخ داد":"حالت آفلاین آماده است");Thread.sleep(350);progress(100,"قلمرو آماده است");final boolean online=server;main.postDelayed(()->afterLoad(online),450);}catch(Exception ex){main.post(()->fatal(ex));}});}
-    private void afterLoad(boolean serverReachable){main.removeCallbacks(dotsRun);if(model!=null&&!model.online&&game!=null&&model==refreshVillage){refreshVillage=null;launch(model);return;}if(serverReachable&&api.hasSession()){io.execute(()->{try{JSONObject profile=api.profile();GameModel m=api.state();m.online=true;String n=userFrom(profile,m.username);m.username=n;main.post(()->launch(m));}catch(Exception ex){api.clear();main.post(this::showEntry);}});}else showEntry();}
+    private void afterLoad(boolean serverReachable){main.removeCallbacks(dotsRun);if(model!=null&&!model.online&&game!=null&&model==refreshVillage){refreshVillage=null;launch(model);return;}if(serverReachable&&api.hasSession()){io.execute(()->{try{JSONObject profile=api.profile();GameModel m=api.state();m.online=true;String n=userFrom(profile,m.username);m.username=n;main.post(()->{launch(m);if(getPreferences(0).contains(pendingKey()))checkPayment();});}catch(Exception ex){api.clear();main.post(this::showEntry);}});}else if(!api.hasSession()&&!getPreferences(0).getBoolean("prologueWon",false)){
+            GameModel guest=offline.load();
+            if(guest==null)guest=GameModel.freshOffline();
+            guest.username="فرمانده مهمان";launch(guest);
+            if(guest.tutorialDone)invasion();
+        }else showEntry();}
 
-    private void showEntry(){FrameLayout root=authBackground();LinearLayout card=card();card.setGravity(Gravity.CENTER_HORIZONTAL);ImageView emblem=new ImageView(this);emblem.setImageBitmap(packs.image("title"));card.addView(emblem,lp(-1,dp(86),0,dp(4)));card.addView(label("فرمانروایی در دشت پارس",12,0xffa9c5cc,Gravity.CENTER),lp(-1,-2,0,dp(9)));Button login=gameButton("ورود به حساب",0xffd18431),register=gameButton("شروع فرمانده جدید",0xff3a985e),guest=gameButton("بازی آفلاین",0xff3a505b);card.addView(login,lp(-1,dp(54),0,dp(10)));card.addView(register,lp(-1,dp(54),0,dp(10)));card.addView(guest,lp(-1,dp(50),0,0));login.setOnClickListener(v->showAuth(false));register.setOnClickListener(v->showAuth(true));guest.setOnClickListener(v->{GameModel m=offline.load();if(m==null)m=GameModel.freshOffline();m.online=false;m.username="فرمانده آفلاین";launch(m);});FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(Math.min(dp(470),(int)(getResources().getDisplayMetrics().widthPixels*.48f)),-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL);cp.rightMargin=dp(55);entryCard(root,card,cp);}
-    private void showAuth(boolean register){FrameLayout root=authBackground();LinearLayout card=card();card.addView(titleLabel(register?"ساخت حساب":"خوش برگشتی",26,0xffffd26d,Gravity.CENTER),lp(-1,-2,0,dp(18)));EditText user=field(register?"نام فرمانده":"نام فرمانده یا ایمیل",false),email=field("ایمیل",false),pass=field("رمز عبور",true),otp=field("کد ۶ رقمی (اگر فعال است)",false);otp.setInputType(InputType.TYPE_CLASS_NUMBER);if(register){card.addView(user,lp(-1,dp(50),0,dp(8)));card.addView(email,lp(-1,dp(50),0,dp(8)));card.addView(pass,lp(-1,dp(50),0,dp(12)));}else{card.addView(user,lp(-1,dp(50),0,dp(8)));card.addView(pass,lp(-1,dp(50),0,dp(8)));card.addView(otp,lp(-1,dp(50),0,dp(12)));}TextView status=label(register?"HTTP • فقط رمز آزمایشی":"HTTP • فقط رمز آزمایشی",11,0xffa7bec5,Gravity.CENTER);Button go=gameButton(register?"ساخت حساب و شروع":"ورود",0xffd18431),back=gameButton("بازگشت",0xff344b55);card.addView(status,lp(-1,-2,0,dp(10)));card.addView(go,lp(-1,dp(52),0,dp(8)));card.addView(back,lp(-1,dp(46),0,0));back.setOnClickListener(v->showEntry());go.setOnClickListener(v->{String u=user.getText().toString().trim(),pw=pass.getText().toString();if(u.isEmpty()||pw.length()<8||(register&&email.getText().toString().trim().isEmpty())){status.setText("اطلاعات لازم را کامل کن");return;}go.setEnabled(false);status.setText("در حال اتصال به سرور...");io.execute(()->{try{JSONObject auth=register?api.register(u,email.getText().toString().trim(),pw):api.login(u,pw,otp.getText().toString());GameModel m=GameModel.from(auth);try{m=api.state();}catch(Exception ignored){}m.online=true;m.username=userFrom(auth,u);GameModel finalM=m;main.post(()->launch(finalM));}catch(Exception ex){main.post(()->{status.setText(ex.getMessage());go.setEnabled(true);});}});});FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(Math.min(dp(500),(int)(getResources().getDisplayMetrics().widthPixels*.50f)),-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL);cp.rightMargin=dp(50);entryCard(root,card,cp);}
+    private void showEntry(){FrameLayout root=authBackground();LinearLayout card=card();card.setGravity(Gravity.CENTER_HORIZONTAL);ImageView emblem=new ImageView(this);emblem.setImageBitmap(packs.image("title"));card.addView(emblem,lp(-1,dp(86),0,dp(4)));card.addView(label("ورود، ساخت حساب یا ادامه به‌عنوان مهمان",12,0xffa9c5cc,Gravity.CENTER),lp(-1,-2,0,dp(9)));Button login=gameButton("ورود به حساب",0xffd18431),register=gameButton("شروع فرمانده جدید",0xff3a985e),guest=gameButton("ادامه به‌عنوان مهمان",0xff3a505b);card.addView(login,lp(-1,dp(54),0,dp(10)));card.addView(register,lp(-1,dp(54),0,dp(10)));card.addView(guest,lp(-1,dp(50),0,0));login.setOnClickListener(v->showAuth(false));register.setOnClickListener(v->showAuth(true));guest.setOnClickListener(v->{GameModel m=offline.load();if(m==null)m=GameModel.freshOffline();m.online=false;m.username="فرمانده آفلاین";launch(m);});FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(Math.min(dp(470),(int)(getResources().getDisplayMetrics().widthPixels*.48f)),-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL);cp.rightMargin=dp(55);entryCard(root,card,cp);}
+    private void showAuth(boolean register){FrameLayout root=authBackground();LinearLayout card=card();card.addView(titleLabel(register?"ساخت حساب":"خوش برگشتی",26,0xffffd26d,Gravity.CENTER),lp(-1,-2,0,dp(18)));EditText user=field(register?"نام فرمانده":"نام فرمانده یا ایمیل",false),email=field("ایمیل",false),pass=field("رمز عبور",true),otp=field("کد ۶ رقمی (اگر فعال است)",false);otp.setInputType(InputType.TYPE_CLASS_NUMBER);if(register){card.addView(user,lp(-1,dp(50),0,dp(8)));card.addView(email,lp(-1,dp(50),0,dp(8)));card.addView(pass,lp(-1,dp(50),0,dp(12)));}else{card.addView(user,lp(-1,dp(50),0,dp(8)));card.addView(pass,lp(-1,dp(50),0,dp(8)));card.addView(otp,lp(-1,dp(50),0,dp(12)));}TextView status=label("اتصال امن • HTTPS",11,0xffa7bec5,Gravity.CENTER);Button go=gameButton(register?"ساخت حساب و شروع":"ورود",0xffd18431),back=gameButton("بازگشت",0xff344b55);card.addView(status,lp(-1,-2,0,dp(10)));card.addView(go,lp(-1,dp(52),0,dp(8)));card.addView(back,lp(-1,dp(46),0,0));back.setOnClickListener(v->showEntry());go.setOnClickListener(v->{String u=user.getText().toString().trim(),pw=pass.getText().toString();if(u.isEmpty()||pw.length()<8||(register&&email.getText().toString().trim().isEmpty())){status.setText("اطلاعات لازم را کامل کن");return;}go.setEnabled(false);status.setText("در حال اتصال به سرور...");io.execute(()->{try{JSONObject auth=register?api.register(u,email.getText().toString().trim(),pw):api.login(u,pw,otp.getText().toString());GameModel m=GameModel.from(auth);try{m=api.state();}catch(Exception ignored){}m.online=true;m.username=userFrom(auth,u);GameModel finalM=m;main.post(()->launch(finalM));}catch(Exception ex){main.post(()->{status.setText(ex.getMessage());go.setEnabled(true);});}});});FrameLayout.LayoutParams cp=new FrameLayout.LayoutParams(Math.min(dp(500),(int)(getResources().getDisplayMetrics().widthPixels*.50f)),-2,Gravity.RIGHT|Gravity.CENTER_VERTICAL);cp.rightMargin=dp(50);entryCard(root,card,cp);}
     private FrameLayout authBackground(){FrameLayout root=new FrameLayout(this);root.setLayoutDirection(View.LAYOUT_DIRECTION_RTL);ImageView bg=new ImageView(this);bg.setImageBitmap(packs==null?PackManager.bundled(this,"loading"):packs.image("loading"));bg.setScaleType(ImageView.ScaleType.CENTER_CROP);root.addView(bg,new FrameLayout.LayoutParams(-1,-1));View shade=new View(this);shade.setBackgroundColor(0x44000000);root.addView(shade,new FrameLayout.LayoutParams(-1,-1));return root;}
     private String userFrom(JSONObject root,String fallback){JSONObject u=root==null?null:root.optJSONObject("user");String n=u==null?null:u.optString("username",null);return n==null||n.trim().isEmpty()?fallback:n.trim();}
 
-    private void launch(GameModel m){sounds.scene(false);model=m;playerName=m.username==null?playerName:m.username;game=new GameView(this,model,packs,playerName,this);setContentView(game);main.removeCallbacks(offlineProduction);main.removeCallbacks(onlineRefresh);if(model.online)main.postDelayed(onlineRefresh,15000);else main.postDelayed(offlineProduction,1800);if(!model.tutorialDone)main.postDelayed(()->showTutorial(0),500);}
+    private void launch(GameModel m){sounds.scene(false);model=m;playerName=m.username==null?playerName:m.username;game=new GameView(this,model,packs,playerName,this);setContentView(game);main.removeCallbacks(offlineProduction);main.removeCallbacks(onlineRefresh);if(model.online)main.postDelayed(onlineRefresh,15000);else main.postDelayed(offlineProduction,1800);if(!model.tutorialDone)main.postDelayed(()->{if(model==m)showTutorial(0);},500);
+        else if(m.online&&!m.raidNotice.isEmpty())game.showToast("حمله به قلعه • "+m.raidNotice+" • حمله بعدی انتقام است");}
     private void showTutorial(int step){String[]texts={"خوش آمدی فرمانده! با یک انگشت سراسر نقشه را ببین و با دو انگشت زوم کن.",
         "از بازار، سربازخانه را انتخاب کن و روی زمین خالی بگذار. برای ساخت دیوار پیوسته، خانه‌های کنار هم را لمس کن.",
         "روی سربازخانه بزن و ورود را انتخاب کن. با اکسیر نیرو آموزش بده و از بخش نبرد آن‌ها را در زمین مستقر کن.",
         "از بازار، گنجینهٔ شاهان را باز کن. هر فرمانده یک توانایی دائمی برای سپاهت دارد.",
         "گفتگوی جهانی از آیکون چت در دسترس است. برای گفتگوی خصوصی خاندان از بخش خاندان وارد شو."};if(step>=texts.length){completeTutorial();return;}final Dialog d=panelDialog("آموزش فرمانده");LinearLayout row=new LinearLayout(this);row.setOrientation(LinearLayout.HORIZONTAL);row.setGravity(Gravity.CENTER_VERTICAL);ImageView guide=new ImageView(this);Bitmap bmp=step==1?packs.building("barracks"):step==2?packs.unit("ranger"):step==3?packs.king(0):step==4?packs.ui("chat"):packs.unit("guardian");if(bmp!=null)guide.setImageBitmap(bmp);guide.setScaleType(ImageView.ScaleType.CENTER_INSIDE);row.addView(guide,new LinearLayout.LayoutParams(0,dp(132),.4f));LinearLayout info=new LinearLayout(this);info.setOrientation(LinearLayout.VERTICAL);info.setPadding(dp(22),dp(12),dp(22),dp(12));TextView t=label(texts[step],15,Color.WHITE,Gravity.RIGHT);Button next=gameButton(step==texts.length-1?"دریافت هدیه شروع":"ادامه",0xffd18431);info.addView(t,lp(-1,-2,0,dp(22)));info.addView(next,lp(-1,dp(52),0,0));row.addView(info,new LinearLayout.LayoutParams(0,-2,.55f));panelBody(d).addView(row);next.setOnClickListener(v->{d.dismiss();showTutorial(step+1);});d.show();}
-    private void completeTutorial(){if(model.tutorialDone)return;model.tutorialDone=true;if(model.online){io.execute(()->{try{JSONObject r=api.tutorialComplete();GameModel m=GameModel.from(r);m.online=true;main.post(()->{model=m;launch(model);});}catch(Exception ex){main.post(()->game.showToast("آموزش تمام شد؛ هدیه پس از اتصال دریافت می‌شود"));}});}else{if(!model.starterGiftClaimed){model.gold+=3000;model.elixir+=3000;model.gems+=25;model.starterGiftClaimed=true;}offline.save(model);game.showToast("هدیه شروع: ۳۰۰۰ طلا • ۳۰۰۰ اکسیر • ۲۵ جم");game.invalidate();}}
+
+    private void invasion(){
+
+        Dialog d=panelDialog("یورش سپاه سرخ");
+        LinearLayout body=panelBody(d);
+        ImageView enemy=new ImageView(this);enemy.setImageBitmap(packs.unit("rogue"));
+        enemy.setColorFilter(new LightingColorFilter(0xffff8888,0x00220000));
+        body.addView(enemy,lp(-1,dp(78),0,0));
+        enemy.setTranslationX(-dp(90));enemy.animate().translationX(0).setDuration(680).start();
+        sounds.hit("cannon");
+        body.addView(label("مهاجمان به کاخ سطح یک رسیدند. شاهین زرین را انتخاب کن و کنار اردوگاه دشمن بفرست.",14,Color.WHITE,Gravity.CENTER));
+        Button fight=gameButton("انتقام از سپاه سرخ",0xffad4828);
+        body.addView(fight,lp(-1,dp(50),dp(8),0));
+        fight.setOnClickListener(v->{
+            d.dismiss();
+            try{
+                JSONArray base=new JSONArray();
+                String[] ids={"townhall","goldmine","cannon"};
+                for(int i=0;i<3;i++)base.put(new JSONObject().put("definitionId",ids[i]).put("x",5+i*4).put("y",9));
+                JSONObject enemyBase=new JSONObject().put("state",new JSONObject().put("buildings",base));
+                GameModel rehearsal=new GameModel();rehearsal.units.put("guardian",3);
+                main.removeCallbacks(offlineProduction);sounds.scene(true);
+                setContentView(new BattleView(this,rehearsal,packs,playerName,new JSONObject().put("skin",2).put("defender",enemyBase),
+                    (gold,elixir,stars,damage)->{
+                        sounds.scene(false);
+                        if(stars==0){launch(model);invasion();return;}
+                        getPreferences(0).edit().putBoolean("prologueWon",true).apply();
+                        offline.save(model);showEntry();
+                    }));
+            }catch(JSONException e){launch(model);}
+        });
+        d.setCancelable(false);d.show();
+    }
+    private void completeTutorial(){if(model.tutorialDone)return;model.tutorialDone=true;if(model.online){io.execute(()->{try{JSONObject r=api.tutorialComplete();GameModel m=GameModel.from(r);m.online=true;main.post(()->{model=m;launch(model);});}catch(Exception ex){main.post(()->game.showToast("آموزش تمام شد؛ هدیه پس از اتصال دریافت می‌شود"));}});}else{if(!model.starterGiftClaimed){model.gold+=3000;model.elixir+=3000;model.gems+=25;model.starterGiftClaimed=true;}offline.save(model);game.showToast("هدیه شروع: ۳۰۰۰ طلا • ۳۰۰۰ اکسیر • ۲۵ جم");game.invalidate();
+        if(!getPreferences(0).getBoolean("prologueWon",false))invasion();}}
 
     @Override public void moveBuilding(GameModel.Building b,int x,int y){
         if(model.at(x,y)!=null)return;
@@ -130,12 +170,41 @@ public final class MainActivity extends Activity implements GameView.Listener {
     private boolean placing;
     @Override public void placeBuilding(GameCatalog.BuildingSpec s,int x,int y){if(model.at(x,y)!=null||placing)return;if(model.online){int oldG=model.gold,oldE=model.elixir,oldM=model.gems;if(!model.spend(s.currency,s.cost)){game.showToast("منابع کافی نیست");return;}GameModel.Building b=new GameModel.Building(UUID.randomUUID().toString(),s.id,x,y,1);model.buildings.add(b);placing=true;savePending=true;game.invalidate();io.execute(()->{try{JSONObject r=api.syncLayout(model);GameModel fresh=GameModel.from(r);fresh.online=true;main.post(()->{placing=false;model=fresh;game.refreshModel(fresh);});}catch(Exception ex){main.post(()->{placing=false;model.buildings.remove(b);model.gold=oldG;model.elixir=oldE;model.gems=oldM;game.showToast("ساخت توسط سرور تایید نشد");game.invalidate();});}});}else{if(!model.spend(s.currency,s.cost)){game.showToast("منابع کافی نیست");return;}model.buildings.add(new GameModel.Building(UUID.randomUUID().toString(),s.id,x,y,1));model.gainXp(18);offline.save(model);game.showToast("ساختمان ساخته شد");game.invalidate();}}
     @Override public void upgrade(GameModel.Building b){int cost=NativeBridge.upgradeCost(b.id,b.level);if(cost<0){game.showToast("این ساختمان در حداکثر سطح است");return;}if(model.online){io.execute(()->{try{JSONObject r=api.upgrade(b.instance);GameModel fresh=GameModel.from(r);fresh.online=true;main.post(()->{model=fresh;launch(model);game.showToast("ارتقا انجام شد");});}catch(Exception ex){main.post(()->game.showToast(ex.getMessage()));}});}else{if(!model.spend("gold",cost)){game.showToast("طلای کافی نیست");return;}b.level++;if("townhall".equals(b.id))model.townHallLevel=b.level;model.gainXp(12+b.level*3);offline.save(model);game.showToast("ارتقا به سطح "+b.level);game.invalidate();}}
-    @Override public void shop(){Dialog d=panelDialog("بازار پارس");LinearLayout body=panelBody(d);TextView gems=label("جم: "+model.gems+" • برای قهرمان‌ها و کالاهای ویژه",12,0xff50e0ae,Gravity.RIGHT);body.addView(gems,lp(-1,-2,0,dp(12)));
+    private void room(Dialog d,LinearLayout body,String art){
+        LinearLayout shell=(LinearLayout)body.getParent().getParent();
+        shell.setBackgroundColor(Color.TRANSPARENT);
+        ((ViewGroup)shell.getParent()).removeView(shell);
+        FrameLayout room=new FrameLayout(this);
+        ImageView mural=new ImageView(this);
+        mural.setImageBitmap(packs.image(art));mural.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        room.addView(mural,new FrameLayout.LayoutParams(-1,-1));
+        shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0x40051a22,0xdd051a22,0xf008202c}));
+        int width=getResources().getDisplayMetrics().widthPixels;
+        room.addView(shell,new FrameLayout.LayoutParams(Math.min(width,Math.max(dp(335),(int)(width*.56f))),-1,Gravity.RIGHT));
+        d.setContentView(room);d.getWindow().setLayout(-1,-1);
+    }
+    @Override public void shop(){market(0);}
+    private void market(int category){
+        Dialog d=panelDialog("بازار پارس");LinearLayout body=panelBody(d);
+        room(d,body,"market");
+        LinearLayout tabs=new LinearLayout(this);
+        String[] names={"فروشگاه","ساختمان","تجهیزات"};
+        for(int i=0;i<names.length;i++){
+            int tab=i;
+            Button item=gameButton(names[i],i==category?0xffb97827:0xff265667);
+            item.setOnClickListener(v->{d.dismiss();market(tab);});
+            LinearLayout.LayoutParams slot=new LinearLayout.LayoutParams(0,dp(46),1);slot.setMargins(dp(2),0,dp(2),dp(8));
+            tabs.addView(item,slot);
+        }
+        body.addView(tabs);
+        if(category==0)realShop(d,body);
+        if(category==2)equipment(d,body);
+        TextView gems=label("جم: "+model.gems+" • برای قهرمان‌ها و کالاهای ویژه",12,0xff50e0ae,Gravity.RIGHT);body.addView(gems,lp(-1,-2,0,dp(12)));
         Button legend=gameButton("گنجینهٔ شاهان  •  "+(model.kings==0?"۲۵٪ تخفیف نخستین پک":"فرماندهان من"),0xff86511e);
         chestIcon(legend,2);
         Button supplies=gameButton("توشهٔ سپاه • ۲۵۰۰ طلا و ۲۵۰۰ اکسیر • ۲۵ الماس",0xff237474);
         chestIcon(supplies,0);
-        body.addView(supplies,lp(-1,dp(54),0,dp(9)));
+        if(category==0)body.addView(supplies,lp(-1,dp(54),0,dp(9)));
         supplies.setOnClickListener(v->{
             if(model.gems<25){toast("الماس کافی نیست");return;}
             supplies.setEnabled(false);
@@ -148,7 +217,91 @@ public final class MainActivity extends Activity implements GameView.Listener {
             }catch(Exception e){main.post(()->{supplies.setEnabled(true);toast(e.getMessage());});}});
         });
         legend.setOnClickListener(v->{d.dismiss();legends();});
-        body.addView(legend,lp(-1,dp(50),0,dp(12)));for(GameCatalog.BuildingSpec s:GameCatalog.BUILDINGS){Button b=gameButton(s.name+"    "+s.cost+" "+GameCatalog.currencyName(s.currency),0xff344d58);BitmapDrawable icon=new BitmapDrawable(getResources(),packs.building(s.id));icon.setBounds(0,0,dp(42),dp(42));b.setCompoundDrawables(icon,null,null,null);body.addView(b,lp(-1,dp(48),0,dp(6)));b.setOnClickListener(v->{d.dismiss();game.selectBuilding(s);});}Button hero=gameButton("شاهین زرین • ۱۵۰ جم",0xff694f91);chestIcon(hero,1);body.addView(hero,lp(-1,dp(50),0,0));hero.setOnClickListener(v->{if(!model.online){if(model.spend("gems",150)){model.units.put("guardian",model.units.getOrDefault("guardian",0)+1);offline.save(model);game.invalidate();toast("شاهین زرین به ارتش پیوست");}else toast("جم کافی نیست");d.dismiss();return;}io.execute(()->{try{JSONObject r=api.buy("hero_guardian");GameModel fresh=GameModel.from(r);fresh.online=true;main.post(()->{d.dismiss();model=fresh;launch(model);});}catch(Exception ex){main.post(()->toast(ex.getMessage()));}});});d.show();}
+        if(category==2)body.addView(legend,lp(-1,dp(50),0,dp(12)));if(category==1)for(GameCatalog.BuildingSpec s:GameCatalog.BUILDINGS){Button b=gameButton(s.name+"    "+s.cost+" "+GameCatalog.currencyName(s.currency),0xff344d58);BitmapDrawable icon=new BitmapDrawable(getResources(),packs.building(s.id));icon.setBounds(0,0,dp(42),dp(42));b.setCompoundDrawables(icon,null,null,null);body.addView(b,lp(-1,dp(48),0,dp(6)));b.setOnClickListener(v->{d.dismiss();game.selectBuilding(s);});}Button hero=gameButton("شاهین زرین • ۱۵۰ جم",0xff694f91);chestIcon(hero,1);if(category==2)body.addView(hero,lp(-1,dp(50),0,0));hero.setOnClickListener(v->{if(!model.online){if(model.spend("gems",150)){model.units.put("guardian",model.units.getOrDefault("guardian",0)+1);offline.save(model);game.invalidate();toast("شاهین زرین به ارتش پیوست");}else toast("جم کافی نیست");d.dismiss();return;}io.execute(()->{try{JSONObject r=api.buy("hero_guardian");GameModel fresh=GameModel.from(r);fresh.online=true;main.post(()->{d.dismiss();model=fresh;launch(model);});}catch(Exception ex){main.post(()->toast(ex.getMessage()));}});});d.show();}
+    private void equipment(Dialog d,LinearLayout body){
+        if(!model.online)return;
+        Button banner=gameButton("درفش سپاه • قدرت حمله ۱۲٪ بیشتر • ۴۰ الماس",0xff86511e);
+        banner.setEnabled(false);body.addView(banner,lp(-1,dp(52),0,dp(8)));
+        io.execute(()->{try{
+            boolean owned=api.shop().optBoolean("gear");
+            main.post(()->{if(owned)banner.setText("درفش سپاه • فعال");else banner.setEnabled(true);});
+        }catch(Exception ignored){}});
+        banner.setOnClickListener(v->{
+            banner.setEnabled(false);
+            io.execute(()->{try{
+                GameModel next=GameModel.from(api.buy("banner"));next.online=true;
+                main.post(()->{model=next;game.refreshModel(next);d.dismiss();toast("درفش فعال شد");});
+            }catch(Exception e){main.post(()->{banner.setEnabled(true);toast(e.getMessage());});}});
+        });
+    }
+    private boolean returning;
+    private String pendingKey(){return "purchase:"+NativeBridge.host+":"+model.playerId;}
+    private void realShop(Dialog d,LinearLayout body){
+        if(!model.online){
+            Button login=gameButton("برای خرید ریالی وارد حساب شو",0xff196473);
+            login.setOnClickListener(v->{d.dismiss();main.removeCallbacks(offlineProduction);showEntry();});
+            body.addView(login,lp(-1,dp(48),0,dp(8)));return;
+        }
+        LinearLayout offers=new LinearLayout(this);offers.setOrientation(LinearLayout.VERTICAL);
+        body.addView(offers);
+        TextView status=label("دریافت قیمت‌ها…",13,Color.WHITE,Gravity.CENTER);
+        offers.addView(status);
+        if(getPreferences(0).contains(pendingKey())){
+            Button check=gameButton("پیگیری پرداخت قبلی",0xff347777);
+            check.setOnClickListener(v->checkPayment());offers.addView(check);
+        }
+        io.execute(()->{try{
+            JSONObject prices=api.shop().getJSONObject("prices");
+            main.post(()->{
+                if(!d.isShowing())return;
+                status.setText(prices.length()==0?"خرید ریالی غیرفعال است":"خرید ریالی • زرین‌پال");
+                String[] ids={"diamonds","harvest"};
+                for(String id:ids)if(prices.has(id)){
+                    String name=id.equals("diamonds")?"۱۰۰ الماس":"۱۰٬۰۰۰ طلا و ۱۰٬۰۰۰ اکسیر";
+                    long amount=prices.optLong(id);
+                    Button offer=gameButton(name+" • "+String.format(Locale.US,"%,d",amount)+" ریال",0xff176957);
+                    chestIcon(offer,id.equals("diamonds")?1:0);
+                    offers.addView(offer,lp(-1,dp(55),dp(4),dp(6)));
+                    offer.setOnClickListener(v->new AlertDialog.Builder(this).setTitle(name)
+                        .setMessage("پرداخت "+amount+" ریال با زرین‌پال؟")
+                        .setNegativeButton("انصراف",null).setPositiveButton("رفتن به درگاه",(dialog,w)->{
+                            offer.setEnabled(false);beginPayment(d,id,amount,offer);
+                        }).show());
+                }
+            });
+        }catch(Exception e){main.post(()->status.setText("قیمت‌ها دریافت نشد"));}});
+    }
+    private void beginPayment(Dialog d,String sku,long amount,Button b){
+        String key=pendingKey();
+        io.execute(()->{try{
+            JSONObject order=api.payment(sku,amount);
+            String link=order.getString("url");
+            if(!link.matches("https://www[.]zarinpal[.]com/pg/StartPay/[A-Za-z0-9]{36}"))throw new Exception();
+            getPreferences(0).edit().putString(key,order.getString("order")).commit();
+            main.post(()->{
+                try{
+                    returning=true;d.dismiss();
+                    startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(link)));
+                }catch(Exception e){returning=false;toast("مرورگر در دسترس نیست");}
+            });
+        }catch(Exception e){main.post(()->{b.setEnabled(true);toast("سفارش ایجاد نشد؛ قیمت را دوباره بررسی کن");});}});
+    }
+    private void checkPayment(){
+        if(model==null||!model.online)return;
+        String key=pendingKey(),id=getPreferences(0).getString(key,null);
+        if(id==null)return;
+        io.execute(()->{try{
+            JSONObject receipt=api.verifyOrder(id);
+            if(!receipt.optBoolean("paid"))return;
+            GameModel updated=api.state();
+            main.post(()->{
+                if(model==null||!model.online||!key.equals(pendingKey()))return;
+                if(id.equals(getPreferences(0).getString(key,null)))getPreferences(0).edit().remove(key).apply();
+                model=updated;game.refreshModel(updated);sounds.hit("reward");
+                toast("خرید ثبت شد • "+receipt.optString("ref"));
+            });
+        }catch(Exception e){main.post(()->toast("پرداخت تأیید نشد؛ پیگیری از فروشگاه"));}});
+    }
     private final String[] kings={"کوروش کبیر","شاپور دوم ساسانی","نادرشاه افشار"};
     private void legends(){
         Dialog d=panelDialog("گنجینهٔ شاهان");
@@ -238,17 +391,7 @@ public final class MainActivity extends Activity implements GameView.Listener {
         for(GameModel.Building b:model.buildings)if("barracks".equals(b.id))built=true;
         if(!built){game.showToast("نخست در بازار سربازخانه بساز");return;}
         Dialog d=panelDialog("سربازخانه • آموزش سپاه");LinearLayout body=panelBody(d);
-        LinearLayout shell=(LinearLayout)body.getParent().getParent();
-        shell.setBackgroundColor(Color.TRANSPARENT);
-        ((ViewGroup)shell.getParent()).removeView(shell);
-        FrameLayout room=new FrameLayout(this);
-        ImageView mural=new ImageView(this);
-        mural.setImageBitmap(packs.image("barracks"));mural.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        room.addView(mural,new FrameLayout.LayoutParams(-1,-1));
-        shell.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,new int[]{0x40051a22,0xdd051a22,0xf008202c}));
-        int width=getResources().getDisplayMetrics().widthPixels;
-        room.addView(shell,new FrameLayout.LayoutParams(Math.min(width,Math.max(dp(335),(int)(width*.56f))),-1,Gravity.RIGHT));
-        d.setContentView(room);d.getWindow().setLayout(-1,-1);
+        room(d,body,"barracks");
         body.addView(label("اکسیر "+model.elixir+"     الماس "+model.gems,14,0xffffdf93,Gravity.CENTER));
         for(GameCatalog.UnitSpec u:GameCatalog.UNITS){int have=model.units.getOrDefault(u.id,0);Button b=gameButton(u.name+"   ×"+have+"   • "+u.cost+" "+GameCatalog.currencyName(u.currency),0xff344d58);BitmapDrawable icon=new BitmapDrawable(getResources(),packs.unit(u.id));icon.setBounds(0,0,dp(44),dp(44));b.setCompoundDrawables(icon,null,null,null);body.addView(b,lp(-1,dp(50),0,dp(7)));b.setOnClickListener(v->{if(model.online){io.execute(()->{try{JSONObject r=api.train(u.id,1);GameModel fresh=GameModel.from(r);fresh.online=true;main.post(()->{d.dismiss();model=fresh;launch(model);});}catch(Exception ex){main.post(()->toast(ex.getMessage()));}});}else{boolean barracks=false;for(GameModel.Building x:model.buildings)if("barracks".equals(x.id))barracks=true;if(!barracks){toast("اول سربازخانه بساز");return;}if(!model.spend(u.currency,u.cost)){toast("منابع کافی نیست");return;}model.units.put(u.id,have+1);model.gainXp(4);offline.save(model);d.dismiss();game.invalidate();}});}d.show();}
     @Override public void clan(){Dialog d=panelDialog(model.clanName==null?"کلن":"کلن • "+model.clanName);LinearLayout body=panelBody(d);if(model.clanName!=null){body.addView(label("["+model.clanTag+"]\nفرمانده کلن و چت کلن از پنل چت در دسترس است.",14,Color.WHITE,Gravity.RIGHT));Button chat=gameButton("باز کردن چت کلن",0xff3a7a96);body.addView(chat,lp(-1,dp(50),dp(14),0));chat.setOnClickListener(v->{d.dismiss();showChat("clan");});}else if(!model.online){body.addView(label("ساخت کلن به اتصال آنلاین نیاز دارد.",14,Color.WHITE,Gravity.CENTER));}else{EditText name=field("نام کلن",false),tag=field("تگ کلن",false);body.addView(name,lp(-1,dp(48),0,dp(8)));body.addView(tag,lp(-1,dp(48),0,dp(8)));Button create=gameButton("ساخت کلن",0xffd18431);body.addView(create,lp(-1,dp(50),0,0));
@@ -335,9 +478,25 @@ public final class MainActivity extends Activity implements GameView.Listener {
         body.addView(update,lp(-1,dp(48),0,dp(8)));body.addView(link,lp(-1,dp(50),0,dp(8)));body.addView(totp,lp(-1,dp(50),0,dp(8)));body.addView(logout,lp(-1,dp(50),0,0));link.setOnClickListener(v->accountLink(d));totp.setOnClickListener(v->totpSetup(d));logout.setOnClickListener(v->{main.removeCallbacks(onlineRefresh);model.online=false;api.clear();d.dismiss();showEntry();});d.show();}
     private void accountLink(Dialog parent){if(!model.online){toast("به حساب آنلاین نیاز دارد");return;}Dialog d=panelDialog("لینک حساب");LinearLayout b=panelBody(d);EditText email=field("ایمیل",false),pass=field("رمز عبور",true);b.addView(email,lp(-1,dp(48),0,dp(8)));b.addView(pass,lp(-1,dp(48),0,dp(8)));Button go=gameButton("ذخیره",0xffd18431);b.addView(go,lp(-1,dp(50),0,0));go.setOnClickListener(v->io.execute(()->{try{api.linkAccount(email.getText().toString().trim(),pass.getText().toString());main.post(()->{d.dismiss();toast("حساب لینک شد");});}catch(Exception ex){main.post(()->toast(ex.getMessage()));}}));d.show();}
     private void totpSetup(Dialog parent){if(!model.online){toast("به حساب آنلاین نیاز دارد");return;}io.execute(()->{try{JSONObject begin=api.beginTotp();String secret=begin.optString("secret");main.post(()->{Dialog d=panelDialog("TOTP دو مرحله‌ای");LinearLayout b=panelBody(d);b.addView(label("این کلید را در Google Authenticator / Aegis اضافه کن:\n"+secret,12,Color.WHITE,Gravity.CENTER),lp(-1,-2,0,dp(12)));EditText otp=field("کد ۶ رقمی",false);otp.setInputType(InputType.TYPE_CLASS_NUMBER);b.addView(otp,lp(-1,dp(48),0,dp(8)));Button go=gameButton("تایید و فعال‌سازی",0xff54865a);b.addView(go,lp(-1,dp(50),0,0));go.setOnClickListener(v->io.execute(()->{try{api.confirmTotp(otp.getText().toString());main.post(()->{d.dismiss();toast("تایید دو مرحله‌ای فعال شد");});}catch(Exception ex){main.post(()->toast(ex.getMessage()));}}));d.show();});}catch(Exception ex){main.post(()->toast(ex.getMessage()));}});}
-    @Override public void attack(){int count=0;for(int n:model.units.values())count+=n;if(count<=0){game.showToast("قبل از حمله نیرو آموزش بده");return;}if(!model.online){activeMatchId=null;activeMatch=null;startBattle(null);return;}game.showToast("در حال جست‌وجوی حریف واقعی...");io.execute(()->{try{JSONObject r=api.matchmake();activeMatchId=r.optString("matchId",null);activeMatch=r;main.post(()->startBattle(r));}catch(Exception ex){main.post(()->game.showToast("حریف آنلاین پیدا نشد: "+ex.getMessage()));}});}
-    private void startBattle(JSONObject match){sounds.scene(true);main.removeCallbacks(offlineProduction);main.removeCallbacks(onlineRefresh);BattleView battle=new BattleView(this,model,packs,playerName,match,(gold,elixir,stars,destruction)->finishBattle(gold,elixir,stars,destruction));setContentView(battle);}
-    private void finishBattle(int localGold,int localElixir,int stars,int destruction){if(model.online&&activeMatchId!=null){io.execute(()->{try{JSONObject r=api.finishBattle(activeMatchId,destruction,stars,new JSONObject(model.units));GameModel fresh=GameModel.from(r);fresh.online=true;main.post(()->{activeMatchId=null;activeMatch=null;model=fresh;launch(model);game.showToast("نتیجه توسط سرور تایید شد");});}catch(Exception ex){main.post(()->{launch(model);game.showToast("نتیجه هنوز تایید نشده: "+ex.getMessage());});}});}else{model.gold=Math.min(9_999_999,model.gold+localGold);model.elixir=Math.min(9_999_999,model.elixir+localElixir);model.gainXp(20+destruction+stars*20);model.points=Math.max(0,model.points+(stars*24+destruction/5-15));offline.save(model);launch(model);}}
+    @Override public void attack(){int count=0;for(int n:model.units.values())count+=n;if(count<=0){game.showToast("قبل از حمله نیرو آموزش بده");return;}if(!model.online){activeMatchId=null;activeMatch=null;startBattle(null);return;}game.showToast("در حال جست‌وجوی حریف واقعی...");io.execute(()->{try{JSONObject r=api.matchmake();activeMatchId=r.optString("matchId",null);activeMatch=r;main.post(()->{
+            toast((r.optBoolean("revenge")?"انتقام از ":"حمله به ")+r.optString("opponent")+" • نیروها را بچین و آغاز حمله را بزن");
+            startBattle(r);
+        });}catch(Exception ex){main.post(()->game.showToast("حریف آنلاین پیدا نشد: "+ex.getMessage()));}});}
+    private GameModel raidCopy(){
+        GameModel copy=new GameModel();copy.online=true;copy.level=model.level;copy.units.putAll(model.units);return copy;
+    }
+    private void startBattle(JSONObject match){sounds.scene(true);main.removeCallbacks(offlineProduction);main.removeCallbacks(onlineRefresh);BattleView battle=new BattleView(this,model.online?raidCopy():model,packs,playerName,match,(gold,elixir,stars,destruction)->finishBattle(gold,elixir,stars,destruction));setContentView(battle);}
+    void cancelRaid(){activeMatchId=null;activeMatch=null;launch(model);}
+    void resolveRaid(BattleView battle,JSONArray commands){
+        io.execute(()->{try{
+            JSONObject report=api.finishBattle(activeMatchId,commands);
+            GameModel authoritative=GameModel.from(report);authoritative.online=true;
+            main.post(()->{model=authoritative;battle.play(report);});
+        }catch(Exception e){main.post(()->{cancelRaid();toast("نبرد ثبت نشد؛ وضعیت را دوباره بررسی کن");});}});
+    }
+    private void finishBattle(int localGold,int localElixir,int stars,int destruction){
+        if(model.online){cancelRaid();game.showToast("نتیجه از سرور دریافت شد");}
+        else{model.gold=Math.min(9_999_999,model.gold+localGold);model.elixir=Math.min(9_999_999,model.elixir+localElixir);model.gainXp(20+destruction+stars*20);model.points=Math.max(0,model.points+(stars*24+destruction/5-15));offline.save(model);launch(model);}}
     @Override public void dirty(String toast){savePending=true;if(toast!=null&&game!=null)game.showToast(toast);if(!model.online)offline.save(model);}
 
     private void publicPlayer(Dialog chat,int id){
@@ -423,15 +582,15 @@ public final class MainActivity extends Activity implements GameView.Listener {
         input.setSingleLine();
         input.setTextDirection(View.TEXT_DIRECTION_LTR);
         input.setText(NativeBridge.host);
-        new AlertDialog.Builder(this).setTitle("سرور بازی • HTTP")
-            .setMessage("آدرس و پورت سرور را وارد کن. فقط در شبکه مطمئن با رمز آزمایشی استفاده کن. داده‌ها رمزگذاری نمی‌شوند.")
+        new AlertDialog.Builder(this).setTitle("سرور بازی • HTTPS")
+            .setMessage("دامنه و پورت سرور دارای گواهی معتبر را وارد کن.")
             .setView(input).setPositiveButton("ذخیره",(d,w)->{
                 String h=input.getText().toString().trim();
                 if(!h.matches("[a-zA-Z0-9.-]+:[0-9]{1,5}")||Integer.parseInt(h.split(":")[1])>65535){toast("آدرس نامعتبر");return;}
                 if(!h.equals(NativeBridge.host)){
                     api.clear();
                     NativeBridge.host=h;
-                    getPreferences(0).edit().putString("endpoint74",h).apply();
+                    getPreferences(0).edit().putString("endpointTLS",h).apply();
                 }
                 io.execute(()->{try{api.health();main.post(()->toast("اتصال برقرار شد"));}
                     catch(Exception ex){main.post(()->toast("سرور در دسترس نیست"));}});

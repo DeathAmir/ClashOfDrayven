@@ -3,7 +3,7 @@
     <application
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:usesCleartextTraffic="true"
+        android:usesCleartextTraffic="false"
         android:hardwareAccelerated="true"
         android:label="طلوع عصر باستان"
         android:icon="@drawable/griffin"
@@ -11,8 +11,9 @@
         android:theme="@style/AppTheme">
         <meta-data android:name="ir.irautox.clashofdrayven.AUTHOR" android:value="iRauTox" />
         <meta-data android:name="ir.irautox.clashofdrayven.ENGINE" android:value="libIrAutoX.so C++ Lua 5.4" />
-        <activity android:name=".MainActivity" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="true">
+        <activity android:launchMode="singleTask" android:name=".MainActivity" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
+            <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="irautox" android:host="return"/></intent-filter>
         </activity>
     </application>
 </manifest>

@@ -7,9 +7,9 @@ Type=simple
 DynamicUser=yes
 StateDirectory=drayven
 WorkingDirectory=/opt/drayven
-Environment=HOST=0.0.0.0
+Environment=HOST=127.0.0.1
 EnvironmentFile=-/etc/default/drayven
-ExecStart=/usr/bin/python3 -B -u /opt/drayven/server.py
+ExecStart=/opt/drayven/venv/bin/python3 -B -u /opt/drayven/server.py
 Restart=on-failure
 RestartSec=3
 ProtectSystem=strict
