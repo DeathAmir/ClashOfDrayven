@@ -1,4 +1,4 @@
-name: Drayven Android and HTTP server
+name: Dawn of Antiquity • Android and content server
 on:
   push:
     branches: [main, drayven-pars]
@@ -6,6 +6,28 @@ on:
 permissions:
   contents: read
 jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+      - run: python scripts/test_content.py
+      - name: Package and test standalone Windows server
+        shell: pwsh
+        run: |
+          python -m pip install pyinstaller==6.16.0
+          python -m PyInstaller --noconfirm --clean --onedir --name DawnServer server/server.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          Copy-Item server/catalog.json,server/README.txt,server/start.bat,LICENSE dist/DawnServer/
+          Copy-Item -Recurse android/app/src/main/assets/dawn dist/DawnServer/content
+          python scripts/test_content.py dist/DawnServer
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Dawn-Windows-x64
+          path: dist/DawnServer/
+          if-no-files-found: error
   build:
     runs-on: ubuntu-latest
     steps:
@@ -22,18 +44,19 @@ jobs:
           sh -n server/install.sh
           sudo systemd-analyze verify server/drayven.service
           python -m pip install pillow
-          cp releases/Drayven.apk server/update.apk
+          python scripts/test_content.py
+          cp -r android/app/src/main/assets/dawn server/content
           python server/server.py &
           sleep 1
           python scripts/test_lan.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Drayven-Android
+          name: Dawn-Android-8
           path: releases/Drayven.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Drayven-Server
+          name: Dawn-Server-8
           path: |
             server/*.py
             server/catalog.json
@@ -41,5 +64,5 @@ jobs:
             server/start.bat
             server/install.sh
             server/drayven.service
-            server/update.apk
+            server/content/*.png
             LICENSE

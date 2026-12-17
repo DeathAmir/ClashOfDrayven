@@ -4,11 +4,9 @@ cd "$(dirname "$0")"
 test "$(id -u)" = 0 || { echo "Run sudo sh install.sh"; exit 1; }
 /usr/bin/python3 -c 'import sys,sqlite3; assert sys.version_info >= (3,10)'
 install -d -m 755 /opt/drayven
-install -m 644 server.py catalog.json /opt/drayven/
-if [ -f update.apk ]; then
-    install -m 644 update.apk /opt/drayven/update.apk.new
-    mv /opt/drayven/update.apk.new /opt/drayven/update.apk
-fi
+install -m 644 server.py content_packs.py catalog.json /opt/drayven/
+install -d -m 755 /opt/drayven/content
+install -m 644 content/*.png /opt/drayven/content/
 install -m 644 drayven.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable drayven

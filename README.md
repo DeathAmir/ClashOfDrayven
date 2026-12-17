@@ -1,3 +1,17 @@
+# طلوع عصر باستان
+
+![طلوع عصر باستان](android/app/src/main/assets/dawn/title.png)
+
+نسخهٔ ۸ اندروید با سرور ویندوز و لینوکس، نبرد ایزومتریک و به‌روزرسانی خودکار تصاویر
+
+[دانلود APK](releases/Drayven.apk) · [راهنمای سرور](server/README.txt) · [پک تصاویر](PACK_FORMAT.md) · [ساخت](BUILD-LAN.txt)
+
+برای ویندوز از خروجی Dawn-Windows-x64 در Actions استفاده کنید. تمام فایل‌ها را استخراج و start.bat را اجرا کنید. نسخهٔ ۸ به فایل APK روی سرور نیاز ندارد. اطلاعات ورود روی HTTP رمزگذاری نمی‌شود.
+
+![دشت پارس](android/app/src/main/assets/dawn/valley.png)
+
+<details><summary>Legacy 7.1 client notes</summary>
+
 # Clash Of Drayven
 
 ![Clash Of Drayven](Assets/TEMP.jpg)
@@ -44,3 +58,5 @@ The private keystore must never be committed to this public repository. A stable
 `scripts/fetch_assets.py` prepares the open runtime assets. `scripts/prepare_branding.py` generates platform branding from the repository-owned artwork and copies the provided fonts into the Android asset tree. `cldrypk pack20` then builds the twenty verified runtime packs.
 
 See `THIRD_PARTY_NOTICES.md` and `PACK_FORMAT.md`.
+
+</details>

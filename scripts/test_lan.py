@@ -1,4 +1,4 @@
-import os,json,urllib.request,urllib.error,hashlib,hmac,time,uuid,base64,zipfile,zlib,struct,io
+import json,urllib.request,urllib.error,hashlib,hmac,time,uuid,base64,zipfile,io
 from PIL import Image
 url='http://127.0.0.1:8456'
 def call(path,b=None,method=None,bad=False):
@@ -41,29 +41,14 @@ m=call('battle/matchmake',{})
 b=dict(matchId=m['matchId'],remaining=dict(guardian=0,mage=1),stars=3,destruction=100)
 assert call('battle/finish',b)['state']['units']['guardian']==0
 call('battle/finish',b,bad=True)
-assert json.load(urllib.request.urlopen(url+"/update"))['versionCode']==70400
-apk=open('releases/Drayven.apk','rb').read()
-assert urllib.request.urlopen(url+"/update.apk").read()==apk
-print('LAN tests passed')
-a=zipfile.ZipFile(io.BytesIO(apk))
-files={}
-for i in range(1,21):
- data=a.read('assets/packs/CLDRYPK'+str(i))
- assert data[:8]==b'CLDRYPK\x1a'
- raw=zlib.decompress(data[56:],-15)
- assert hashlib.sha256(raw).digest()==data[24:56]
- f=io.BytesIO(raw)
- for n in range(int.from_bytes(f.read(4),'little')):
-    k=f.read(f.read(1)[0]).decode()
-    length=int.from_bytes(f.read(8),'little')
-    digest=f.read(int.from_bytes(f.read(4),'little'))
-    val=f.read(length)
-    assert hashlib.sha256(val).digest()==digest
-    files[k]=val
-    if k.endswith('.png'):Image.open(io.BytesIO(val)).verify()
-assert sum(k.endswith('_atlas.png') for k in files)==10
-print(len(files),'validated files')
+a=zipfile.ZipFile('releases/Drayven.apk')
+assert not any('CLDRYPK' in name for name in a.namelist())
+files=json.load(urllib.request.urlopen(url+'/content/v1/manifest'))['files']
+assert len(files)==9
+for name,item in files.items():
+    data=a.read('assets/dawn/'+name+'.png')
+    Image.open(io.BytesIO(data)).verify()
+    assert hashlib.sha256(data).hexdigest()==item['hash']
 assert b'irautox.ir:8456' in a.read('classes.dex')
-assert 'res/drawable-nodpi-v4/royal_icons.png' in a.namelist() or any(name.endswith('/royal_icons.png') for name in a.namelist())
 assert json.load(urllib.request.urlopen(url+'/health'))['ok']
-print('Default host, icon sheet and HTTP health verified')
+print('Game API and bundled artwork match the content server')

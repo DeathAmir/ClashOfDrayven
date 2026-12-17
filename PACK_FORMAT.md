@@ -1,28 +1,7 @@
-# CLDRYPK20 runtime asset format
+# Dawn 8 content
 
-Clash Of Drayven release builds split the open runtime asset tree into exactly 20 balanced files:
+The Android app includes nine PNGs from `android/app/src/main/assets/dawn`. The two server archives ship the same files in `content/`. Keep file names, layout, transparency and pixel dimensions when replacing artwork. Read [server instructions](server/README.txt) for deployment.
 
-`Assets/CLDRYPK1` ... `Assets/CLDRYPK20`
+The game requests `GET /content/v1/manifest` during loading. The publisher checks the allowlist, detects replaced files, validates the PNG structure and chunk CRCs, and atomically caches a one-entry ZIP per image. The manifest maps names to SHA-256 digests of the raw images and byte lengths. The client downloads only missing versions from `/content/v1/pack/{name}/{hash}`. It checks the ZIP entry name, length, digest, image dimensions and decoding before switching the active set. Missing files use built-in artwork. On failure it retains the previous index. Only PNG content can be installed. New rules, Java code or extra unit types require a client release.
 
-Each part uses the same deterministic lossless CLDRYPK v1 container:
-
-- magic: `43 4C 44 52 59 50 4B 1A`
-- 32-bit little-endian version (`1`)
-- 64-bit uncompressed archive length
-- SHA-256 of the uncompressed archive
-- raw Deflate payload
-- payload file table with UTF-8 relative paths, original lengths, per-file SHA-256 and exact original bytes
-
-The build tool balances files by original byte size across 20 buckets, creates all 20 parts, and writes `CLDRYPK.manifest` containing hashes and sizes. The Windows and Android clients verify archive/file hashes before using extracted data and reject path traversal entries.
-
-Commands:
-
-```text
-cldrypk pack <input-directory> <output>
-cldrypk pack20 <input-directory> <output-directory>
-cldrypk unpack <input> <output-directory>
-cldrypk info <input>
-cldrypk verify20 <directory>
-```
-
-Compression is lossless. Images/fonts are never transcoded. The release workflow additionally creates a Windows Ultra 7z using LZMA2; that is a distribution archive and is separate from the runtime CLDRYPK format.
+HTTP does not authenticate the manifest. Use an isolated network or VPN. Do not send sensitive credentials over this transport.

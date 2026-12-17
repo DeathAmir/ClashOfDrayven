@@ -1,4 +1,4 @@
-Drayven 7.4.0 • Android 7+ • Java port of the Android game on 8da3997
+طلوع عصر باستان 8.0.0 • Android 7+ • Java port of the Android game on 8da3997
 Open android/ in Android Studio with SDK 35, JDK 17+ and Gradle 8.9.
 For the release pipeline see scripts/android-ci.sh. Android SDK 35, build tools
 35.0.0, ECJ 3.39 and D8 compile the code and package the included game packs.

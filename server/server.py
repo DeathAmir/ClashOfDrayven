@@ -1,17 +1,21 @@
 """Drayven HTTP game server. Use dedicated test credentials."""
-import shutil, threading
+import shutil, threading, sys
 from collections import OrderedDict, deque
 import base64, hashlib, hmac, json, os, secrets, sqlite3, time, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlsplit
 
-ROOT = Path(__file__).resolve().parent
-CAT = json.loads((ROOT/'catalog.json').read_text())
+ROOT = Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
+CAT = json.loads((ROOT/'catalog.json').read_text(encoding='utf-8-sig'))
 BUILD = {v['id']:v for v in CAT['buildings']}
 UNITS = {v['id']:v for v in CAT['units']}
 DB = Path(os.getenv('STATE_DIRECTORY',ROOT))/'world.sqlite'
-APK = ROOT/'update.apk'
+from content_packs import Publisher
+CONTENT=ROOT/'content'
+if not CONTENT.is_dir() and (ROOT.parent/'android/app/src/main/assets/dawn').is_dir():
+    CONTENT=ROOT.parent/'android/app/src/main/assets/dawn'
+PACKS=Publisher(CONTENT,DB.parent/'pack_cache')
 def check(ok, error='invalid_request'):
     if not ok:
         raise ValueError(error)
@@ -219,16 +223,19 @@ class API(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(b'{"ok":false,"error":"rate_limit"}')
                 return
-            if path=='/update.apk' and APK.exists():
-                size=APK.stat().st_size
-                self.send_response(200)
-                self.send_header('Content-Type','application/vnd.android.package-archive')
-                self.send_header('Content-Length',str(size))
-                self.end_headers()
-                with APK.open('rb') as stream:shutil.copyfileobj(stream,self.wfile)
+            if path.startswith('/content/v1/pack/'):
+                name,digest=path[len('/content/v1/pack/'):].split('/')
+                with PACKS.open_pack(name,digest) as stream:
+                    self.send_response(200)
+                    self.send_header('Content-Type','application/zip')
+                    self.send_header('Content-Length',str(os.fstat(stream.fileno()).st_size))
+                    self.end_headers()
+                    shutil.copyfileobj(stream,self.wfile)
                 return
             if path=='/health':result={}
-            elif path=='/update':result=dict(versionCode=int(os.getenv('VERSION_CODE','70400')) if APK.exists() else 0)
+            elif path=='/content/v1/manifest':
+                result=dict(format=1,files=PACKS.refresh())
+            elif path=='/update':result=dict(versionCode=0)
             else:
                 check(path.startswith('/api/v1/'))
                 n=int(self.headers.get('Content-Length','0'))
@@ -262,4 +269,5 @@ if __name__=='__main__':
         create table if not exists chat(scope text,username text,message text);
         create table if not exists clans(tag text primary key,name text);
         ''')
+    print('HTTP :8456 | game packs:',len(PACKS.refresh()),flush=True)
     GameServer((os.getenv('HOST','0.0.0.0'),8456),API).serve_forever()

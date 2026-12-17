@@ -30,7 +30,7 @@ final class GameCatalog {
         } catch(Exception ex) { throw new ExceptionInInitializerError(ex); }
     }
 
-    static BuildingSpec building(String id){for(BuildingSpec s:BUILDINGS)if(s.id.equals(id))return s;if("townhall".equals(id))return new BuildingSpec("townhall","تالار درایون","gold",0,12,new String[]{"town","hall"});return null;}
+    static BuildingSpec building(String id){for(BuildingSpec s:BUILDINGS)if(s.id.equals(id))return s;if("townhall".equals(id))return new BuildingSpec("townhall","تالار پارس","gold",0,12,new String[]{"town","hall"});return null;}
     static UnitSpec unit(String id){for(UnitSpec s:UNITS)if(s.id.equals(id))return s;return null;}
     static String currencyName(String id){if("gold".equals(id))return"طلا";if("elixir".equals(id))return"اکسیر";if("gems".equals(id))return"جم";return id;}
 

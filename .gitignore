@@ -12,3 +12,7 @@ server/*.sqlite*
 server/update.apk
 *.jks
 *.keystore
+
+server/pack_cache/
+server/__pycache__/
+server/content/*.png
