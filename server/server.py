@@ -4,7 +4,7 @@ from collections import OrderedDict, deque
 import base64, hashlib, hmac, json, os, secrets, sqlite3, time, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
 CAT = json.loads((ROOT/'catalog.json').read_text(encoding='utf-8-sig'))
@@ -100,6 +100,10 @@ def route(db,path,b,headers,method,url,raw):
         spend('gold',int(spec['cost']*1.72**(v['level']-1)))
         v['level']+=1
         s['xp']+=12+3*v['level']
+    elif path=='shop/buy' and b.get('sku')=='supplies':
+        spend('gems',25)
+        s['gold']+=2500
+        s['elixir']+=2500
     elif path=='shop/buy' and b.get('sku')=='legends':
         owned=s.get('kings',0)
         pool=[flag for flag in (1,2,4) if not owned&flag]
@@ -155,6 +159,15 @@ def route(db,path,b,headers,method,url,raw):
         check(not s.get('clan') and 1<=len(b['tag'])<=12 and 1<=len(b['name'])<=40)
         q('insert into clans values(?,?)',(b['tag'],b['name']))
         s['clan']=dict(name=b['name'],tag=b['tag'])
+    elif path=='player':
+        target=int(parse_qs(urlsplit(url).query).get('id',['0'])[0])
+        check(0<target<2**63)
+        player=q('select name,state from users where id=?',(target,)).fetchone()
+        check(player is not None,'player_not_found')
+        public=json.loads(player['state'])
+        hall=next(v for v in public['buildings'] if v['definitionId']=='townhall')
+        return dict(player=dict(username=player['name'],level=public['level'],points=public['points'],
+                    hall=hall['level'],clan=(public.get('clan') or {}).get('name',''),kings=public.get('kings',0)))
     elif path.startswith('chat/'):
         scope=path[5:]
         if scope=='clan':
@@ -164,7 +177,7 @@ def route(db,path,b,headers,method,url,raw):
         if method=='POST':
             check(0<len(b['message'])<=400)
             q('insert into chat(scope,username,message) values(?,?,?)',(scope,row['name'],b['message']))
-        result['messages']=[dict(x) for x in q('select rowid as id,username,message from chat where scope=? order by rowid desc limit 60',(scope,))][::-1]
+        result['messages']=[dict(x) for x in q('select c.rowid as id,c.username,c.message,u.id as playerId from chat c left join users u on u.name=c.username where c.scope=? order by c.rowid desc limit 60',(scope,))][::-1]
     elif path=='account/link':
         check('@' in b['email'])
         salt=os.urandom(16)

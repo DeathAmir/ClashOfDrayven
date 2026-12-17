@@ -26,7 +26,7 @@ jobs:
           python scripts/test_content.py dist/DawnServer
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Windows-x64-9
+          name: Dawn-Windows-x64-9.1
           path: dist/DawnServer/
           if-no-files-found: error
   build:
@@ -61,12 +61,12 @@ jobs:
           python scripts/test_lan.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Android-9
+          name: Dawn-Android-9.1
           path: releases/Drayven.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Server-9
+          name: Dawn-Server-9.1
           path: |
             server/*.py
             server/catalog.json

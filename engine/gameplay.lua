@@ -10,6 +10,8 @@ local defenses={
  cannon={.2,17,.95},archertower={.25,14,.72},mortar={.31,30,1.8},
  airdefense={.28,24,1.2},clancastle={.24,19,.92}
 }
+-- atlas row, flight seconds, splash radius, damage fraction
+local strikes={mage={0,.36,.065,.35},guardian={1,.24,.051,.23},mist={2,.42,.06,.32},stormcaller={2,.16,.08,.42},healer={1,.32,0,0},ranger={4,.22,0,0},breaker={3,0,0,0},brute={3,0,0,0}}
 return function(op,id,a,b,c,d)
  if op==1 then
   local t=troops[id] or troops.vanguard
@@ -38,6 +40,9 @@ return function(op,id,a,b,c,d)
   return (c*1.72^(a-1))//1
  elseif op==7 then
   return (a>=50 and 1 or 0)+b+(a>=100 and 1 or 0)
+ elseif op==9 then
+  local v=strikes[id] or {5,0,0,0}
+  return v[1],v[2],v[3],v[4]
  elseif op==8 then
   return (1200+a*130)*b//100+c*180,(1000+a*110)*b//100+c*150
  end

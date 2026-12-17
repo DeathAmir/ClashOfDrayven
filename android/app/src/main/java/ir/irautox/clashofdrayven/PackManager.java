@@ -13,7 +13,7 @@ import java.util.zip.*;
 
 final class PackManager {
     interface Progress { void update(int percent,String stage); }
-    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages","kings","fx","barracks","hud","rules"};
+    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages","kings","fx","barracks","hud","town","military","defenses","loot","magic","rules"};
     private static final List<String> ICONS=Arrays.asList("attack","shop","army","clan","profile","builder","chat","star","gold","elixir","gem","settings","eagle","scroll","fire","shield");
     private static final List<String> CITY=Arrays.asList("townhall","goldmine","elixircollector","goldstorage","elixirstorage","barracks","armycamp","cannon","archertower","mortar","airdefense","wall","clancastle","pine","rocks","fountain");
     private static final List<String> TROOPS=Arrays.asList("vanguard","ranger","rogue","breaker","brute","mage","guardian","mist","healer","stormcaller");
@@ -239,7 +239,13 @@ final class PackManager {
     }
     Bitmap panel(int index){return cell("panels",index,2,false);}
     Bitmap ui(String id){return cell("icons",ICONS.indexOf(id),4,false);}
-    Bitmap building(String id){return cell("city",CITY.indexOf(id),4,false);}
+    Bitmap building(String id){
+        int i=CITY.indexOf(id);
+        if(i<0||i==11||i>12)return cell("city",i,4,false);
+        return cell(i<4?"town":i<8?"military":"defenses",i==12?3:i%4,2,false);
+    }
+    Bitmap chest(int i){return cell("loot",i,2,false);}
+    Bitmap spell(int row,int frame){return cell("magic",row*4+Math.min(3,frame),4,false);}
     Bitmap unit(String id){return frame(id,false,0);}
     Bitmap unitFrame(String id,char dir){return frame(id,dir=='l',(int)(android.os.SystemClock.uptimeMillis()/150%8));}
     private Bitmap frame(String id,boolean flip,int tick){

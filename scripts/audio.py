@@ -3,10 +3,11 @@ import numpy as np,subprocess
 from pathlib import Path
 out=Path('android/app/src/main/res/raw')
 rng=np.random.default_rng(42)
-rate=22050
+rate=44100
 def emit(name,x):
-    data=(x/max(.01,abs(x).max())*26000).astype('<i2').tobytes()
-    subprocess.run(['ffmpeg','-loglevel','error','-y','-f','s16le','-ar',str(rate),'-ac','1','-i','-','-c:a','libvorbis','-q:a','2',str(out/(name+'.ogg'))],input=data,check=True)
+    stereo=np.stack([x+.14*np.roll(x,int(rate*.061)),x+.15*np.roll(x,int(rate*.084))],axis=1)
+    data=(stereo/max(.01,abs(stereo).max())*26000).astype('<i2').tobytes()
+    subprocess.run(['ffmpeg','-loglevel','error','-y','-f','s16le','-ar',str(rate),'-ac','2','-i','-','-c:a','libvorbis','-q:a','4',str(out/(name+'.ogg'))],input=data,check=True)
 def time(length):
     return np.arange(int(rate*length))/rate
 def wave(freq,t):
@@ -35,3 +36,11 @@ for i,name in enumerate('vanguard ranger rogue breaker brute mage healer stormca
         x+=noise*np.exp(-t*(8 if i in (10,12) else 18))*.45
         if i in (1,2):x*=np.minimum(1,t*24)
     emit('s_'+name,x)
+t=time(1.7)
+intro=wave(73.42,t)*np.exp(-3*t)
+for i,f in enumerate([293.66,440,587.33,698.46,880]):
+    a=np.maximum(0,t-i*.16)
+    intro+=(wave(f,a)+.28*wave(f*2.008,a))*np.minimum(1,120*a)*np.exp(-4*a)
+emit('intro',intro*np.minimum(1,(1.7-t)*6))
+t=time(.48)
+emit('s_impact',(wave(90+120*np.exp(-18*t),t)+.38*rng.normal(size=len(t)))*np.exp(-12*t))

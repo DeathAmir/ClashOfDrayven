@@ -154,18 +154,18 @@ final class GameView extends View {
                             return false;
 
                         panX=Math.max(
-                            -getWidth()*.38f,
+                            -logicalWidth()*.38f,
                             Math.min(
-                                getWidth()*.38f,
-                                panX-dx
+                                logicalWidth()*.38f,
+                                panX-dx/densityScale()
                             )
                         );
 
                         panY=Math.max(
-                            -getHeight()*.25f,
+                            -logicalHeight()*.25f,
                             Math.min(
-                                getHeight()*.25f,
-                                panY-dy
+                                logicalHeight()*.25f,
+                                panY-dy/densityScale()
                             )
                         );
 
@@ -179,8 +179,8 @@ final class GameView extends View {
                         MotionEvent e
                     ){
                         return handleTap(
-                            e.getX(),
-                            e.getY()
+                            e.getX()/densityScale(),
+                            e.getY()/densityScale()
                         );
                     }
                 }
@@ -233,10 +233,10 @@ final class GameView extends View {
 
     @Override
     protected void onDraw(Canvas c){
-        super.onDraw(c);
+        super.onDraw(c);c.scale(densityScale(),densityScale());
 
-        int w=getWidth();
-        int h=getHeight();
+        int w=logicalWidth();
+        int h=logicalHeight();
 
         originX=w*.50f;
         tileW=Math.min(w*.041f,h*.069f);
@@ -443,8 +443,8 @@ final class GameView extends View {
         float sx,
         float sy
     ){
-        float cx=getWidth()*.5f;
-        float cy=getHeight()*.46f;
+        float cx=logicalWidth()*.5f;
+        float cy=logicalHeight()*.46f;
 
         return new PointF(
             (sx-panX-cx)/zoom+cx,
@@ -1244,7 +1244,7 @@ final class GameView extends View {
             return true;
         }
 
-        if(y<90||y>getHeight()*.80f)
+        if(y<90||y>logicalHeight()*.80f)
             return false;
 
         int[] t=screen(x,y);
@@ -1376,4 +1376,8 @@ final class GameView extends View {
             p
         );
     }
+
+    private float densityScale(){return Math.max(.01f,Math.min(getWidth()/1080f,getHeight()/610f));}
+    private int logicalWidth(){return Math.round(getWidth()/densityScale());}
+    private int logicalHeight(){return Math.round(getHeight()/densityScale());}
 }

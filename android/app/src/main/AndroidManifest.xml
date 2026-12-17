@@ -9,8 +9,8 @@
         android:icon="@drawable/griffin"
         android:roundIcon="@drawable/griffin"
         android:theme="@style/AppTheme">
-        <meta-data android:name="ir.irautox.clashofdrayven.AUTHOR" android:value="IrAutoX" />
-        <meta-data android:name="ir.irautox.clashofdrayven.ENGINE" android:value="Dawn C++ Lua 5.4" />
+        <meta-data android:name="ir.irautox.clashofdrayven.AUTHOR" android:value="iRauTox" />
+        <meta-data android:name="ir.irautox.clashofdrayven.ENGINE" android:value="libIrAutoX.so C++ Lua 5.4" />
         <activity android:name=".MainActivity" android:screenOrientation="landscape" android:configChanges="orientation|screenSize|keyboardHidden" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN" /><category android:name="android.intent.category.LAUNCHER" /></intent-filter>
         </activity>

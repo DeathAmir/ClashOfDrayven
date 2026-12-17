@@ -73,7 +73,7 @@ static void step(float* units,int n,float* buildings,int m,float dt,int kings){
         f[12]=-1;f[13]=0;
         if(f[2]<=0)continue;
         int target=nearest(f[0],f[1],buildings,m,E,2);
-        if(target<0)break;
+        if(target<0)continue;
         f[12]=target;
         float* b=buildings+E*target;
         float dx=b[0]-f[0],dy=b[1]-f[1],distance=hypotf(dx,dy);
@@ -98,7 +98,8 @@ static void step(float* units,int n,float* buildings,int m,float dt,int kings){
         }else if(f[8]<=0){
             float hit=f[6]*rules.damage*(kings&1?1.1f:1.f);
             if(role==4&&b[3]>0)hit*=rules.siege;
-            b[2]=std::max(0.f,b[2]-hit);f[8]=f[7];f[13]=1;
+            f[8]=f[7]; f[13]=hit;
+            if(f[5]<=.08f)b[2]=std::max(0.f,b[2]-hit);
         }
     }
     for(int i=0;i<m;i++){
@@ -185,6 +186,9 @@ int main(){
     assert(base[2]==0);
     fighter[0]=.8f-.05200003f;fighter[8]=0;base[2]=50;
     step(fighter,1,base,1,.016f,0);assert(base[2]==30);
+    assert(evaluate(9,"mage",args,values)&&values[1]>.3&&values[2]>0);
+    fighter[5]=.122f;fighter[8]=0;step(fighter,1,base,1,.016f,0);
+    assert(base[2]==30&&fighter[13]==20);
     puts("Lua configuration, travel and boundary attack passed");
 }
 #endif

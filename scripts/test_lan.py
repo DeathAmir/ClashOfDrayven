@@ -46,9 +46,14 @@ for _ in range(2):
     receipt=call('shop/buy',dict(sku='legends'))
     assert receipt['price']==75 and receipt['reward'] in (1,2,4)
     call('shop/buy',dict(sku='legends'),bad=True)
+    stock=call('shop/buy',dict(sku='supplies'))['state']
+    assert stock['gems']==receipt['state']['gems']-25 and stock['gold']>=receipt['state']['gold']+2500
     call('chat/global',dict(message='hi'))
     assert not any(m['message']=='only clan' for m in call('chat/global?after=0')['messages'])
-    assert call('chat/global?after=0')['messages']
+    msg=call('chat/global?after=0')['messages'][-1]
+    card=call('player?id='+str(msg['playerId']))['player']
+    assert set(card)=={'username','level','points','hall','clan','kings'} and card['username']==msg['username']
+    call('player?id=0',bad=True)
 m=call('battle/matchmake',{})
 b=dict(matchId=m['matchId'],remaining=dict(guardian=0,mage=1),stars=3,destruction=100)
 assert call('battle/finish',b)['state']['units']['guardian']==0
@@ -56,7 +61,7 @@ call('battle/finish',b,bad=True)
 a=zipfile.ZipFile('releases/Drayven.apk')
 assert not any('CLDRYPK' in name for name in a.namelist())
 files=json.load(urllib.request.urlopen(url+'/content/v2/manifest'))['files']
-assert len(files)==14
+assert len(files)==19
 for name,item in files.items():
     if name=='rules':
         data=zlib.decompress(a.read('assets/dawn/rules.z'))
