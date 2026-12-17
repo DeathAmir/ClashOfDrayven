@@ -1,0 +1,214 @@
+"""Drayven LAN server. Run in a trusted network only."""
+import base64, hashlib, hmac, json, os, secrets, sqlite3, time, struct
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit
+
+ROOT = Path(__file__).resolve().parent
+CAT = json.loads((ROOT/'catalog.json').read_text())
+BUILD = {v['id']:v for v in CAT['buildings']}
+UNITS = {v['id']:v for v in CAT['units']}
+DB = ROOT/'world.sqlite'
+APK = ROOT/'update.apk'
+def check(ok, error='invalid_request'):
+    if not ok:
+        raise ValueError(error)
+
+def password(p,salt):
+    check(8<=len(p)<=256)
+    return hashlib.pbkdf2_hmac('sha256',p.encode(),salt,250000)
+
+def otp(secret,step):
+    b=hmac.digest(base64.b32decode(secret),struct.pack('>Q',step),'sha1')
+    i=b[-1]&15
+    return '%06d'%((int.from_bytes(b[i:i+4],'big')&0x7fffffff)%1000000)
+
+def verify(secret,b):
+    check(secret and any(otp(secret,int(time.time()/30)+i)==b.get('otp') for i in (-1,0,1)),'invalid_otp')
+
+def starter():
+    return dict(gold=7000,elixir=7000,gems=250,level=1,xp=0,points=1000,units={},tick=int(time.time()),
+                buildings=[dict(instanceId='starter-townhall',definitionId='townhall',x=9,y=9,level=1)])
+
+def route(db,path,b,headers,method,url,raw):
+    q=db.execute
+    now=int(time.time())
+    if path in ('register','login'):
+        name=b['username'].strip()
+        if path=='register':
+            check(3<=len(name)<=20 and '@' not in name)
+            mail=b.get('email','').strip() or None
+            check(not mail or '@' in mail)
+            salt=os.urandom(16)
+            q('insert into users(name,email,salt,pw,state) values(?,?,?,?,?)',(name,mail,salt,password(b['password'],salt),json.dumps(starter())))
+        row=q('select * from users where name=? or email=?',(name,name)).fetchone()
+        check(row and hmac.compare_digest(password(b['password'],row['salt']),row['pw']),'invalid_credentials')
+        if row['secret']:
+            check(b.get('otp'),'otp_required')
+            verify(row['secret'],b)
+        token=secrets.token_hex(32)
+        key=os.urandom(32)
+        q('update users set token=?,key=?,expires=? where id=?',(token,key,now+604800,row['id']))
+        return dict(token=token,sessionKey=base64.urlsafe_b64encode(key).decode(),user=dict(id=row['id'],username=row['name']))
+    token=headers.get('Authorization','').removeprefix('Bearer ')
+    row=q('select * from users where token=? and expires>?',(token,now)).fetchone()
+    check(row,'unauthorized')
+    uid=row['id']
+    stamp=headers.get('X-Drayven-Time','0')
+    nonce=headers.get('X-Drayven-Nonce','')
+    payload='\n'.join([method,url,stamp,nonce,hashlib.sha256(raw).hexdigest()])
+    check(abs(now-int(stamp))<180 and len(nonce)==32 and hmac.compare_digest(hmac.digest(row['key'],payload.encode(),'sha256').hex(),headers.get('X-Drayven-Signature','')),'bad_signature')
+    q('delete from seen where ts<?',(now-360,))
+    check(q('insert or ignore into seen values(?,?)',(nonce,now)).rowcount,'bad_signature')
+    s=json.loads(row['state'])
+    bs=s['buildings']
+    army=s['units']
+    ticks=int((now-s['tick'])/1.8)
+    s['tick']+=ticks*1.8
+    for v in bs:
+        c={'goldmine':'gold','elixircollector':'elixir'}.get(v['definitionId'])
+        if c:s[c]=min(9999999,s[c]+min(16000,ticks)*(2+2*v['level']))
+    def spend(c,n):
+        check(s[c]>=n,'not_enough_resources')
+        s[c]-=n
+    result={}
+    if path=='state' and method=='PUT':
+        new=b['state']['buildings']
+        check(len(bs)<400 and len(new)==len(bs)+1 and new[:-1]==bs)
+        v=new[-1]
+        spec=BUILD[v['definitionId']]
+        check(isinstance(v['instanceId'],str) and 1<=len(v['instanceId'])<=64)
+        check(v['level']==1 and all(type(v[k]) is int and 0<=v[k]<20 for k in ('x','y')))
+        check(all(a['instanceId']!=v['instanceId'] and (a['x'],a['y'])!=(v['x'],v['y']) for a in bs))
+        spend(spec['currency'],spec['cost'])
+        bs.append({k:v[k] for k in bs[0]})
+    elif path=='buildings/move':
+        v=next(a for a in bs if a['instanceId']==b['instanceId'])
+        check(all(type(b[k]) is int and 0<=b[k]<20 for k in ('x','y')))
+        check(not any((a['x'],a['y'])==(b['x'],b['y']) for a in bs),'occupied')
+        v.update(x=b['x'],y=b['y'])
+    elif path=='buildings/upgrade':
+        v=next(a for a in bs if a['instanceId']==b['instanceId'])
+        spec=BUILD.get(v['definitionId'],dict(max=12,cost=6500))
+        check(v['level']<spec['max'])
+        spend('gold',int(spec['cost']*1.72**(v['level']-1)))
+        v['level']+=1
+        s['xp']+=12+3*v['level']
+    elif path in ('army/train','shop/buy'):
+        if path=='shop/buy':
+            check(b['sku']=='hero_guardian')
+            k,n='guardian',1
+        else:
+            k,n=b['unitId'],b['count']
+            check(type(n) is int and 1<=n<=20)
+            check(any(a['definitionId']=='barracks' for a in bs),'barracks_required')
+        spend(UNITS[k]['currency'],UNITS[k]['cost']*n)
+        army[k]=army.get(k,0)+n
+    elif path=='tutorial/complete':
+        s['tutorialDone']=True
+        if not s.get("starterGiftClaimed"):
+            s["starterGiftClaimed"]=True
+            s["gold"]+=3000
+            s["elixir"]+=3000
+            s["gems"]+=25
+    elif path=='battle/matchmake':
+        check(sum(army.values())>0)
+        enemy=q('select state from users where id!=? order by random() limit 1',(uid,)).fetchone()
+        check(enemy,'no_opponent')
+        mid=secrets.token_hex(16)
+        q('update users set match=?,started=? where id=?',(mid,now,uid))
+        result=dict(matchId=mid,defender=dict(state=dict(buildings=json.loads(enemy[0])['buildings'])))
+    elif path=='battle/finish':
+        check(row['match'] and row['match']==b['matchId'] and 0<=now-row['started']<=600)
+        remaining=b["remaining"]
+        check(all(type(remaining[k]) is int and 0<=remaining[k]<=v for k,v in army.items()))
+        check(not b["destruction"] or any(remaining[k]<v for k,v in army.items()))
+        for k in army:army[k]=remaining[k]
+        d,t=b['destruction'],b['stars']
+        check(type(d)==type(t)==int and 0<=d<=100 and int(d>=50)+int(d==100)<=t<=int(d>=50)+int(d==100)+int(d>0))
+        q('update users set match=null where id=?',(uid,))
+        s['gold']+=(1200+130*s['level'])*d//100+t*180
+        s['elixir']+=(1000+110*s['level'])*d//100+t*150
+        s['points']=max(0,s['points']+t*24+d//5-15)
+        s['xp']+=20+d+t*20
+    elif path=='clans/create':
+        check(not s.get('clan') and 1<=len(b['tag'])<=12 and 1<=len(b['name'])<=40)
+        q('insert into clans values(?,?)',(b['tag'],b['name']))
+        s['clan']=dict(name=b['name'],tag=b['tag'])
+    elif path.startswith('chat/'):
+        scope=path[5:]
+        if scope=='clan':
+            check(s.get('clan'),'join_clan_first')
+            scope='clan:'+s['clan']['tag']
+        else:check(scope in ('global','world'))
+        if method=='POST':
+            check(0<len(b['message'])<=400)
+            q('insert into chat(scope,username,message) values(?,?,?)',(scope,row['name'],b['message']))
+        result['messages']=[dict(x) for x in q('select rowid as id,username,message from chat where scope=? order by rowid desc limit 60',(scope,))][::-1]
+    elif path=='account/link':
+        check('@' in b['email'])
+        salt=os.urandom(16)
+        q('update users set email=?,salt=?,pw=? where id=?',(b['email'],salt,password(b['password'],salt),uid))
+    elif path=='2fa/begin':
+        check(not row['secret'])
+        result['secret']=base64.b32encode(os.urandom(20)).decode()
+        q('update users set pending=? where id=?',(result['secret'],uid))
+    elif path in ('2fa/confirm','2fa/disable'):
+        enable=path.endswith('confirm')
+        verify(row['pending' if enable else 'secret'],b)
+        q('update users set secret=?,pending=null where id=?',(row['pending'] if enable else None,uid))
+    elif path=='logout':q('update users set token=null,key=null where id=?',(uid,))
+    else:check(path in ('state','profile','clans/me','shop'))
+    while s['xp']>=s['level']*220:
+        s['xp']-=s['level']*220
+        s['level']+=1
+        s['gems']+=10
+    q('update users set state=? where id=?',(json.dumps(s),uid))
+    return dict(state=s,user=dict(id=uid,username=row['name'],points=s['points']),**result)
+
+class API(BaseHTTPRequestHandler):
+    def handle_api(self):
+        path=urlsplit(self.path).path
+        code=200
+        try:
+            if path=='/update.apk' and APK.exists():
+                data=APK.read_bytes()
+                self.send_response(200)
+                self.send_header('Content-Type','application/vnd.android.package-archive')
+                self.send_header('Content-Length',str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if path=='/health':result={}
+            elif path=='/update':result=dict(versionCode=int(os.getenv('VERSION_CODE','70300')) if APK.exists() else 0)
+            else:
+                check(path.startswith('/api/v1/'))
+                n=int(self.headers.get('Content-Length','0'))
+                check(0<=n<=131072)
+                raw=self.rfile.read(n)
+                with sqlite3.connect(DB) as db:
+                    db.row_factory=sqlite3.Row
+                    db.execute('begin immediate')
+                    result=route(db,path[8:],json.loads(raw or b'{}'),self.headers,self.command,self.path,raw)
+            result['ok']=True
+        except sqlite3.IntegrityError:
+            code,result=409,dict(ok=False,error='username_or_email_exists')
+        except (ValueError,TypeError,KeyError,StopIteration,AttributeError,OverflowError) as e:
+            code,result=400,dict(ok=False,error=str(e) if type(e)==ValueError else 'invalid_request')
+        data=json.dumps(result).encode()
+        self.send_response(code)
+        self.send_header('Content-Type','application/json')
+        self.send_header('Content-Length',str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
+    do_GET=do_POST=do_PUT=handle_api
+
+if __name__=='__main__':
+    with sqlite3.connect(DB) as db:
+        db.executescript('''
+        create table if not exists users(id integer primary key,name text unique collate nocase,email text unique collate nocase,salt blob,pw blob,state text,token text,key blob,expires int,match text,started int,pending text,secret text);
+        create table if not exists seen(nonce text primary key,ts int);
+        create table if not exists chat(scope text,username text,message text);
+        create table if not exists clans(tag text primary key,name text);
+        ''')
+    ThreadingHTTPServer((os.getenv('HOST','127.0.0.1'),8456),API).serve_forever()

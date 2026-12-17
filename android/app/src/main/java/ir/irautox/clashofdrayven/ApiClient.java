@@ -34,7 +34,7 @@ final class ApiClient {
     JSONObject train(String unitId,int count)throws Exception{return request("POST","/api/v1/army/train",new JSONObject().put("unitId",unitId).put("count",Math.max(1,Math.min(20,count))),true);}
     JSONObject tutorialComplete()throws Exception{return request("POST","/api/v1/tutorial/complete",new JSONObject(),true);}
     JSONObject matchmake()throws Exception{return request("POST","/api/v1/battle/matchmake",new JSONObject(),true);}
-    JSONObject finishBattle(String matchId,int destruction,int stars)throws Exception{return request("POST","/api/v1/battle/finish",new JSONObject().put("matchId",matchId).put("destruction",destruction).put("stars",stars),true);}
+    JSONObject finishBattle(String matchId,int destruction,int stars,JSONObject remaining)throws Exception{return request("POST","/api/v1/battle/finish",new JSONObject().put("matchId",matchId).put("destruction",destruction).put("stars",stars).put("remaining",remaining),true);}
     JSONObject shop()throws Exception{return request("GET","/api/v1/shop",null,true);}
     JSONObject buy(String sku)throws Exception{return request("POST","/api/v1/shop/buy",new JSONObject().put("sku",sku),true);}
     JSONObject beginTotp()throws Exception{return request("POST","/api/v1/2fa/begin",new JSONObject(),true);}
@@ -45,10 +45,10 @@ final class ApiClient {
 
     private void acceptSession(JSONObject r)throws JSONException{token=r.getString("token");signingKey=r.optString("sessionKey",null);session.save(token,signingKey);}
     JSONObject request(String method,String path,JSONObject body,boolean signed)throws Exception{
-        URL url=new URL(NativeBridge.serverBase()+path);HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setRequestMethod(method);c.setConnectTimeout(8000);c.setReadTimeout(10000);c.setUseCaches(false);c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","ClashOfDrayven/7 Android IrAutoX");c.setRequestProperty("X-Drayven-Engine",NativeBridge.version());
+        URL url=new URL(NativeBridge.serverBase()+path);HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setRequestMethod(method);c.setConnectTimeout(3000);c.setReadTimeout(10000);c.setUseCaches(false);c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","ClashOfDrayven/7 Android IrAutoX");c.setRequestProperty("X-Drayven-Engine",NativeBridge.version());
         byte[]data=body==null?new byte[0]:body.toString().getBytes(StandardCharsets.UTF_8);
         String cleanPath=url.getPath()+(url.getQuery()==null?"":"?"+url.getQuery());
-        if(token!=null)c.setRequestProperty("Authorization","Bearer "+token);
+        if(signed&&token!=null)c.setRequestProperty("Authorization","Bearer "+token);
         if(signed&&token!=null&&signingKey!=null){String ts=String.valueOf(System.currentTimeMillis()/1000L),nonce=UUID.randomUUID().toString().replace("-","");String payload=method+"\n"+cleanPath+"\n"+ts+"\n"+nonce+"\n"+hex(sha256(data));c.setRequestProperty("X-Drayven-Time",ts);c.setRequestProperty("X-Drayven-Nonce",nonce);c.setRequestProperty("X-Drayven-Signature",hmac(payload,signingKey));}
         if(data.length>0){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.setFixedLengthStreamingMode(data.length);try(OutputStream out=c.getOutputStream()){out.write(data);}}
         int code=c.getResponseCode();InputStream in=code>=400?c.getErrorStream():c.getInputStream();String text=read(in);JSONObject r=text.isEmpty()?new JSONObject():new JSONObject(text);if(code>=400||!r.optBoolean("ok",true))throw new IOException(friendly(r.optString("error","HTTP "+code)));return r;

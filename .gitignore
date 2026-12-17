@@ -7,3 +7,8 @@ Assets/Fonts/Supercell-Magic_5.ttf
 Assets/External/*
 !Assets/External/README.md
 !Assets/External/LICENSE-*.txt
+
+server/*.sqlite*
+server/update.apk
+*.jks
+*.keystore
