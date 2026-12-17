@@ -27,7 +27,7 @@ final class PackManager {
             for(int i=1;i<=20;i++){unpack(context,"packs/CLDRYPK"+i,root);if(progress!=null)progress.update(14+(int)(i*3.6f),"بازکردن بسته "+i+" از ۲۰");}
             writeText(stamp,wanted);
         }else if(progress!=null)progress.update(86,"بسته‌های بازی آماده‌اند");
-        PackManager pm=new PackManager(root);pm.terrain=BitmapFactory.decodeResource(context.getResources(),R.drawable.pars);
+        PackManager pm=new PackManager(root);pm.icons=BitmapFactory.decodeResource(context.getResources(),R.drawable.royal_icons);pm.terrain=BitmapFactory.decodeResource(context.getResources(),R.drawable.pars);
         try{File f=pm.exact("Fonts/Vazir.ttf");pm.font=f!=null?Typeface.createFromFile(f):Typeface.DEFAULT;}catch(Exception ignored){}
         try{File f=pm.exact("Fonts/IrAutoX-Magic.ttf");pm.magic=f!=null?Typeface.createFromFile(f):Typeface.DEFAULT_BOLD;}catch(Exception ignored){}
         if(progress!=null)progress.update(89,"ساخت کش تصویر و قلم");return pm;
@@ -37,7 +37,7 @@ final class PackManager {
     Typeface magic(){return magic!=null?magic:Typeface.DEFAULT_BOLD;}
     File exact(String rel){if(rel==null)return null;try{File f=new File(root,rel.replace('/',File.separatorChar)).getCanonicalFile();String base=root.getCanonicalPath()+File.separator;if(!f.getPath().startsWith(base)||!f.isFile())return null;return f;}catch(Exception ex){return null;}}
     Bitmap bitmap(String rel){if(bitmapCache.containsKey(rel))return bitmapCache.get(rel);File f=exact(rel);Bitmap b=f==null?null:BitmapFactory.decodeFile(f.getAbsolutePath());bitmapCache.put(rel,b);return b;}
-    private Bitmap terrain;
+    private Bitmap terrain,icons;
     Bitmap landscape(){return terrain;}
     Bitmap building(String id){
         String key="tile:"+id;
@@ -50,7 +50,20 @@ final class PackManager {
         }
         return bitmapCache.get(key);}
     Bitmap unit(String id){return bitmap("Canonical/units/"+id+".png");}
-    Bitmap ui(String id){return bitmap("Canonical/ui/"+id+".png");}
+    private static final List<String> ICONS=Arrays.asList(
+        "attack","shop","army","clan","profile","builder","chat","star",
+        "gold","elixir","gem","settings","eagle","scroll","fire","shield");
+    Bitmap ui(String id){
+        int i=ICONS.indexOf(id);
+        if(i<0||icons==null)return bitmap("Canonical/ui/"+id+".png");
+        String key="royal:"+id;
+        if(!bitmapCache.containsKey(key)){
+            int w=icons.getWidth(),h=icons.getHeight();
+            int left=i%4*w/4,top=i/4*h/4;
+            bitmapCache.put(key,Bitmap.createBitmap(icons,left,top,w/4,h/4));
+        }
+        return bitmapCache.get(key);
+    }
     Bitmap scenery(String id){return bitmap("Canonical/scenery/"+id+".png");}
     Bitmap brand(String id){String ext=("background".equals(id)||"duf".equals(id)||"IrAutoX".equals(id)||"COD".equals(id))?".jpg":"";return bitmap("Brand/"+id+ext);}
     Bitmap unitFrame(String id,char dir){int col=Math.max(0,"flrb".indexOf(dir)),row=(int)(System.currentTimeMillis()/145%4);String key=id+":"+col+":"+row;if(!bitmapCache.containsKey(key)){Bitmap a=bitmap("Canonical/units/"+id+"_atlas.png");if(a==null)return unit(id);bitmapCache.put(key,Bitmap.createBitmap(a,col*96,row*96,96,96));}return bitmapCache.get(key);}

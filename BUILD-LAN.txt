@@ -1,4 +1,4 @@
-Drayven 7.3.0 • Android 7+ • Java port of the Android game on 8da3997
+Drayven 7.4.0 • Android 7+ • Java port of the Android game on 8da3997
 Open android/ in Android Studio with SDK 35, JDK 17+ and Gradle 8.9.
 For the release pipeline see scripts/android-ci.sh. Android SDK 35, build tools
 35.0.0, ECJ 3.39 and D8 compile the code and package the included game packs.
@@ -8,5 +8,5 @@ The signing key and game databases are excluded. Sign future releases with
 the same keystore to allow Android upgrades. Use your own key for a new line.
 The Java client uses the included packs directly. The old LuaJIT/NDK build
 and external asset download scripts do not apply to this branch.
-See server/README.txt for local network setup. Never expose this HTTP demo
-server to the public internet. Battle outcomes are client-reported.
+See server/README.txt for HTTP deployment. Only use test credentials on this
+server. Battle outcomes are client-reported.

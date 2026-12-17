@@ -1,0 +1,22 @@
+[Unit]
+Description=Drayven HTTP Game Server
+After=network.target
+
+[Service]
+Type=simple
+DynamicUser=yes
+StateDirectory=drayven
+WorkingDirectory=/opt/drayven
+Environment=HOST=0.0.0.0
+EnvironmentFile=-/etc/default/drayven
+ExecStart=/usr/bin/python3 -B -u /opt/drayven/server.py
+Restart=on-failure
+RestartSec=3
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+NoNewPrivileges=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

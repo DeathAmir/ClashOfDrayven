@@ -1,4 +1,4 @@
-name: Drayven Android and LAN server
+name: Drayven Android and HTTP server
 on:
   push:
     branches: [main, drayven-pars]
@@ -19,6 +19,8 @@ jobs:
         run: bash scripts/android-ci.sh
       - name: Test server and packs
         run: |
+          sh -n server/install.sh
+          sudo systemd-analyze verify server/drayven.service
           python -m pip install pillow
           cp releases/Drayven.apk server/update.apk
           python server/server.py &
@@ -37,4 +39,7 @@ jobs:
             server/catalog.json
             server/README.txt
             server/start.bat
+            server/install.sh
+            server/drayven.service
+            server/update.apk
             LICENSE

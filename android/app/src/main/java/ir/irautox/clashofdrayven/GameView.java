@@ -26,7 +26,7 @@ final class GameView extends View {
     private final RectF chatButton=new RectF();
     private final RectF profileRect=new RectF();
     private final RectF builderRect=new RectF();
-    private final RectF attackRect=new RectF();
+
     private final RectF selectedRect=new RectF();
 
     private final Listener listener;
@@ -780,7 +780,7 @@ final class GameView extends View {
         int color,
         float width
     ){
-        p.setColor(0xe81a292f);
+        p.setColor(0xf2113140);
 
         c.drawRoundRect(
             new RectF(
@@ -861,7 +861,7 @@ final class GameView extends View {
             h*.28f+72
         );
 
-        p.setColor(0xec23363e);
+        p.setColor(0xf2114652);
 
         c.drawRoundRect(
             builderRect,
@@ -929,7 +929,7 @@ final class GameView extends View {
             h*.43f+70
         );
 
-        p.setColor(0xed243a43);
+        p.setColor(0xf2114652);
 
         c.drawRoundRect(
             chatButton,
@@ -985,145 +985,38 @@ final class GameView extends View {
         );
     }
 
-    private void drawBottomBar(
-        Canvas c,
-        int w,
-        int h
-    ){
-        float barH=Math.max(
-            102,
-            h*.145f
-        );
-
-        p.setColor(0xf218272e);
-
-        c.drawRect(
-            0,
-            h-barH,
-            w,
-            h,
-            p
-        );
-
-        String[] keys={
-            "attack",
-            "shop",
-            "army",
-            "clan",
-            "profile"
-        };
-
-        String[] labels={
-            "حمله",
-            "فروشگاه",
-            "ارتش",
-            "کلن",
-            "پروفایل"
-        };
-
-        float bw=Math.min(
-            150,
-            (w-70)/5f
-        );
-
-        float gap=8;
-
-        float total=
-            bw*5+
-            gap*4;
-
-        float start=(w-total)/2f;
-
-        float top=
-            h-barH+10;
-
+    private static final String[] NAV_KEYS={"attack","shop","army","clan","profile"};
+    private static final String[] NAV_NAMES={"نبرد","بازار","سپاه","خاندان","فرمانده"};
+    private void drawBottomBar(Canvas c,int w,int h){
+        float unit=Math.min(w/900f,h/480f);
+        float gap=7*unit;
+        float width=Math.min(w*.18f,148*unit);
+        float start=(w-width*5-gap*4)/2;
+        float top=h-78*unit;
+        p.setColor(0xe5101b28);
+        c.drawRoundRect(start-13*unit,top-8*unit,w-start+13*unit,h+18*unit,18*unit,18*unit,p);
         for(int i=0;i<5;i++){
-            RectF r=new RectF(
-                start+i*(bw+gap),
-                top,
-                start+i*(bw+gap)+bw,
-                h-12
-            );
-
-            nav[i]=r;
-
-            boolean attack=i==0;
-
-            p.setColor(
-                attack
-                ?0xffc8752b
-                :0xff30454e
-            );
-
-            c.drawRoundRect(
-                r,
-                19,
-                19,
-                p
-            );
-
+            float x=start+i*(width+gap);
+            RectF r=nav[i];
+            if(r==null)nav[i]=r=new RectF();
+            r.set(x,top,x+width,h-8*unit);
+            p.setShader(new LinearGradient(0,r.top,0,r.bottom,
+                i==0?0xffcb612d:0xff156477,i==0?0xff792315:0xff102f41,Shader.TileMode.CLAMP));
+            p.setColor(Color.WHITE);
+            c.drawRoundRect(r,12*unit,12*unit,p);
+            p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
-            p.setStrokeWidth(2);
-
-            p.setColor(
-                attack
-                ?0xffffb85b
-                :0xff526b75
-            );
-
-            c.drawRoundRect(
-                r,
-                19,
-                19,
-                p
-            );
-
+            p.setStrokeWidth(1.6f*unit);
+            p.setColor(i==0?0xffffda86:0xffc89850);
+            c.drawRoundRect(r,12*unit,12*unit,p);
             p.setStyle(Paint.Style.FILL);
-
-            Bitmap bm=packs.ui(keys[i]);
-
-            float icon=
-                Math.min(
-                    44,
-                    r.height()*.45f
-                );
-
-            if(bm!=null){
-                p.setColor(Color.WHITE);
-        c.drawBitmap(
-                    bm,
-                    null,
-                    new RectF(
-                        r.left+10,
-                        r.top+10,
-                        r.left+10+icon,
-                        r.top+10+icon
-                    ),
-                    p
-                );
-            }
-
-            text(
-                c,
-                labels[i],
-                r.right-11,
-                r.centerY()+5,
-                11,
-                Color.WHITE,
-                Paint.Align.RIGHT
-            );
+            p.setStrokeWidth(1);
+            float mid=r.centerX();
+            Bitmap icon=packs.ui(NAV_KEYS[i]);
+            p.setColor(Color.WHITE);
+            if(icon!=null)c.drawBitmap(icon,null,new RectF(mid-22*unit,top+2*unit,mid+22*unit,top+46*unit),p);
+            text(c,NAV_NAMES[i],mid,r.bottom-7*unit,14*unit,0xffffedc4,Paint.Align.CENTER);
         }
-
-        attackRect.set(nav[0]);
-
-        p.setColor(0x30ffffff);
-
-        c.drawCircle(
-            attackRect.centerX(),
-            attackRect.top+10,
-            20,
-            p
-        );
     }
 
     private void drawBuildHint(

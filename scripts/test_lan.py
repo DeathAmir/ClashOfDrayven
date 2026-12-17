@@ -41,7 +41,7 @@ m=call('battle/matchmake',{})
 b=dict(matchId=m['matchId'],remaining=dict(guardian=0,mage=1),stars=3,destruction=100)
 assert call('battle/finish',b)['state']['units']['guardian']==0
 call('battle/finish',b,bad=True)
-assert json.load(urllib.request.urlopen(url+"/update"))['versionCode']==70300
+assert json.load(urllib.request.urlopen(url+"/update"))['versionCode']==70400
 apk=open('releases/Drayven.apk','rb').read()
 assert urllib.request.urlopen(url+"/update.apk").read()==apk
 print('LAN tests passed')
@@ -63,3 +63,7 @@ for i in range(1,21):
     if k.endswith('.png'):Image.open(io.BytesIO(val)).verify()
 assert sum(k.endswith('_atlas.png') for k in files)==10
 print(len(files),'validated files')
+assert b'irautox.ir:8456' in a.read('classes.dex')
+assert 'res/drawable-nodpi-v4/royal_icons.png' in a.namelist() or any(name.endswith('/royal_icons.png') for name in a.namelist())
+assert json.load(urllib.request.urlopen(url+'/health'))['ok']
+print('Default host, icon sheet and HTTP health verified')

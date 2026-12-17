@@ -1,4 +1,6 @@
-"""Drayven LAN server. Run in a trusted network only."""
+"""Drayven HTTP game server. Use dedicated test credentials."""
+import shutil, threading
+from collections import OrderedDict, deque
 import base64, hashlib, hmac, json, os, secrets, sqlite3, time, struct
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -8,7 +10,7 @@ ROOT = Path(__file__).resolve().parent
 CAT = json.loads((ROOT/'catalog.json').read_text())
 BUILD = {v['id']:v for v in CAT['buildings']}
 UNITS = {v['id']:v for v in CAT['units']}
-DB = ROOT/'world.sqlite'
+DB = Path(os.getenv('STATE_DIRECTORY',ROOT))/'world.sqlite'
 APK = ROOT/'update.apk'
 def check(ok, error='invalid_request'):
     if not ok:
@@ -166,34 +168,83 @@ def route(db,path,b,headers,method,url,raw):
     q('update users set state=? where id=?',(json.dumps(s),uid))
     return dict(state=s,user=dict(id=uid,username=row['name'],points=s['points']),**result)
 
+class GameServer(ThreadingHTTPServer):
+    # Bound simultaneous clients, including slow uploads.
+    slots=threading.BoundedSemaphore(48)
+    def process_request(self,request,address):
+        if not self.slots.acquire(False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request,address)
+        except Exception:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self,request,address):
+        try:
+            super().process_request_thread(request,address)
+        finally:
+            self.slots.release()
+
 class API(BaseHTTPRequestHandler):
+    timeout=15
+    server_version='Drayven'
+    sys_version=''
+    recent=OrderedDict()
+    lock=threading.Lock()
+
+    def allowed(self,path):
+        auth=path in ('/api/v1/login','/api/v1/register')
+        key=(self.client_address[0],auth)
+        with self.lock:
+            now=time.monotonic()
+            history=self.recent.setdefault(key,deque())
+            self.recent.move_to_end(key)
+            if len(self.recent)>4096:self.recent.popitem(last=False)
+            while history and history[0]<now-60:history.popleft()
+            if len(history)>=(20 if auth else 240):return False
+            history.append(now)
+            return True
+
+
     def handle_api(self):
-        path=urlsplit(self.path).path
         code=200
         try:
+            path=urlsplit(self.path).path
+            if not self.allowed(path):
+                self.send_response(429)
+                self.send_header('Retry-After','60')
+                self.send_header('Content-Type','application/json')
+                self.end_headers()
+                self.wfile.write(b'{"ok":false,"error":"rate_limit"}')
+                return
             if path=='/update.apk' and APK.exists():
-                data=APK.read_bytes()
+                size=APK.stat().st_size
                 self.send_response(200)
                 self.send_header('Content-Type','application/vnd.android.package-archive')
-                self.send_header('Content-Length',str(len(data)))
+                self.send_header('Content-Length',str(size))
                 self.end_headers()
-                self.wfile.write(data)
+                with APK.open('rb') as stream:shutil.copyfileobj(stream,self.wfile)
                 return
             if path=='/health':result={}
-            elif path=='/update':result=dict(versionCode=int(os.getenv('VERSION_CODE','70300')) if APK.exists() else 0)
+            elif path=='/update':result=dict(versionCode=int(os.getenv('VERSION_CODE','70400')) if APK.exists() else 0)
             else:
                 check(path.startswith('/api/v1/'))
                 n=int(self.headers.get('Content-Length','0'))
                 check(0<=n<=131072)
                 raw=self.rfile.read(n)
+                check(len(raw)==n)
+                body=json.loads(raw or b'{}')
+                check(isinstance(body,dict))
                 with sqlite3.connect(DB) as db:
                     db.row_factory=sqlite3.Row
                     db.execute('begin immediate')
-                    result=route(db,path[8:],json.loads(raw or b'{}'),self.headers,self.command,self.path,raw)
+                    result=route(db,path[8:],body,self.headers,self.command,self.path,raw)
             result['ok']=True
         except sqlite3.IntegrityError:
             code,result=409,dict(ok=False,error='username_or_email_exists')
-        except (ValueError,TypeError,KeyError,StopIteration,AttributeError,OverflowError) as e:
+        except (RecursionError,ValueError,TypeError,KeyError,StopIteration,AttributeError,OverflowError) as e:
             code,result=400,dict(ok=False,error=str(e) if type(e)==ValueError else 'invalid_request')
         data=json.dumps(result).encode()
         self.send_response(code)
@@ -211,4 +262,4 @@ if __name__=='__main__':
         create table if not exists chat(scope text,username text,message text);
         create table if not exists clans(tag text primary key,name text);
         ''')
-    ThreadingHTTPServer((os.getenv('HOST','127.0.0.1'),8456),API).serve_forever()
+    GameServer((os.getenv('HOST','0.0.0.0'),8456),API).serve_forever()
