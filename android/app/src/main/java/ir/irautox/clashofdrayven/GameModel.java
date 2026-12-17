@@ -4,6 +4,7 @@ import org.json.*;
 import java.util.*;
 
 final class GameModel {
+    int kings=0;
     int gold=7000,elixir=7000,gems=250,xp=0,level=1,points=1000,playerId=0,townHallLevel=1;
     boolean tutorialDone=false,starterGiftClaimed=false,online=false;
     final ArrayList<Building> buildings=new ArrayList<>();
@@ -14,7 +15,7 @@ final class GameModel {
     static GameModel from(JSONObject root)throws JSONException{
         JSONObject s=root.has("state")?root.getJSONObject("state"):root;GameModel m=new GameModel();
         JSONObject user=root.optJSONObject("user");if(user!=null){m.playerId=user.optInt("id",0);m.username=user.optString("username",m.username);m.points=user.optInt("points",m.points);}
-        m.gold=s.optInt("gold",7000);m.elixir=s.optInt("elixir",7000);m.gems=s.optInt("gems",250);m.xp=s.optInt("xp",0);m.level=Math.max(1,s.optInt("level",1));m.points=s.optInt("points",m.points);m.playerId=s.optInt("playerId",m.playerId);m.username=s.optString("username",m.username);m.tutorialDone=s.optBoolean("tutorialDone",false);m.starterGiftClaimed=s.optBoolean("starterGiftClaimed",false);
+        m.kings=s.optInt("kings",0);m.gold=s.optInt("gold",7000);m.elixir=s.optInt("elixir",7000);m.gems=s.optInt("gems",250);m.xp=s.optInt("xp",0);m.level=Math.max(1,s.optInt("level",1));m.points=s.optInt("points",m.points);m.playerId=s.optInt("playerId",m.playerId);m.username=s.optString("username",m.username);m.tutorialDone=s.optBoolean("tutorialDone",false);m.starterGiftClaimed=s.optBoolean("starterGiftClaimed",false);
         m.buildings.clear();JSONArray bs=s.optJSONArray("buildings");if(bs!=null)for(int i=0;i<bs.length();i++){JSONObject b=bs.getJSONObject(i);m.buildings.add(new Building(b.optString("instanceId",UUID.randomUUID().toString()),b.optString("definitionId","townhall"),b.optInt("x",9),b.optInt("y",9),Math.max(1,b.optInt("level",1))));}
         if(m.buildings.stream().noneMatch(b->"townhall".equals(b.id)))m.buildings.add(new Building("starter-townhall","townhall",9,9,1));
         for(Building b:m.buildings)if("townhall".equals(b.id))m.townHallLevel=Math.max(m.townHallLevel,b.level);
@@ -22,7 +23,7 @@ final class GameModel {
         JSONObject clan=s.optJSONObject("clan");if(clan!=null){m.clanName=clan.optString("name",null);m.clanTag=clan.optString("tag",null);}return m;
     }
     JSONObject toState()throws JSONException{
-        JSONObject s=new JSONObject();s.put("gold",gold);s.put("elixir",elixir);s.put("gems",gems);s.put("xp",xp);s.put("level",level);s.put("points",points);s.put("playerId",playerId);s.put("username",username);s.put("tutorialDone",tutorialDone);s.put("starterGiftClaimed",starterGiftClaimed);
+        JSONObject s=new JSONObject();s.put("kings",kings);s.put("gold",gold);s.put("elixir",elixir);s.put("gems",gems);s.put("xp",xp);s.put("level",level);s.put("points",points);s.put("playerId",playerId);s.put("username",username);s.put("tutorialDone",tutorialDone);s.put("starterGiftClaimed",starterGiftClaimed);
         JSONArray bs=new JSONArray();for(Building b:buildings){JSONObject o=new JSONObject();o.put("instanceId",b.instance);o.put("definitionId",b.id);o.put("x",b.x);o.put("y",b.y);o.put("level",b.level);bs.put(o);}s.put("buildings",bs);
         JSONObject us=new JSONObject();for(Map.Entry<String,Integer>e:units.entrySet())us.put(e.getKey(),e.getValue());s.put("units",us);if(clanName!=null){JSONObject c=new JSONObject();c.put("name",clanName);c.put("tag",clanTag);s.put("clan",c);}else s.put("clan",JSONObject.NULL);return s;
     }

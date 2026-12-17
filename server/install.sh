@@ -6,7 +6,7 @@ test "$(id -u)" = 0 || { echo "Run sudo sh install.sh"; exit 1; }
 install -d -m 755 /opt/drayven
 install -m 644 server.py content_packs.py catalog.json /opt/drayven/
 install -d -m 755 /opt/drayven/content
-install -m 644 content/*.png /opt/drayven/content/
+install -m 644 content/*.webp content/rules.lua /opt/drayven/content/
 install -m 644 drayven.service /etc/systemd/system/
 systemctl daemon-reload
 systemctl enable drayven

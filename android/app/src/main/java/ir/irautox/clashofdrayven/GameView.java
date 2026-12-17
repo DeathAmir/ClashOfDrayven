@@ -47,7 +47,7 @@ final class GameView extends View {
     private float tileH=36f;
     private float originX;
     private float originY;
-    private float zoom=1f;
+    private float zoom=1.22f;
     private float panX=0f;
     private float panY=0f;
 
@@ -109,9 +109,9 @@ final class GameView extends View {
                         ScaleGestureDetector d
                     ){
                         zoom=Math.max(
-                            .58f,
+                            1f,
                             Math.min(
-                                1.9f,
+                                2.8f,
                                 zoom*d.getScaleFactor()
                             )
                         );
@@ -242,7 +242,9 @@ final class GameView extends View {
         tileW=Math.min(w*.041f,h*.069f);
         tileH=tileW*.5f;
         originY=h*.49f-9.5f*tileH;
-        drawWorldBackground(c,w,h);
+        float limitX=w*(.62f*zoom-.5f),limitY=h*(.60f*zoom-.50f);
+        panX=Math.max(-limitX,Math.min(limitX,panX));
+        panY=Math.max(-limitY,Math.min(limitY,panY));
 
         c.save();
 
@@ -258,6 +260,7 @@ final class GameView extends View {
             h*.46f
         );
 
+        drawWorldBackground(c,w,h);
         if(buildMode!=null||selectedBuilding!=null){
             drawGround(c);
             drawGrid(c);
@@ -304,7 +307,17 @@ final class GameView extends View {
     ){
         p.setColor(Color.WHITE);
         p.setFilterBitmap(true);
-        c.drawBitmap(packs.landscape(),null,new RectF(0,0,w,h),p);
+        c.drawBitmap(packs.landscape(),null,new RectF(-w*.12f,-h*.15f,w*1.12f,h*1.15f),p);
+    }
+
+    private void drawPillar(Canvas c,PointF q){
+        float r=tileW*.15f;
+        p.setColor(0xff865131);
+        c.drawRoundRect(q.x-r,q.y-2*r,q.x+r,q.y+r*.35f,r*.18f,r*.18f,p);
+        p.setColor(0xff197889);
+        c.drawRect(q.x-r,q.y-1.6f*r,q.x+r,q.y-.9f*r,p);
+        p.setColor(0xffffd383);
+        c.drawOval(q.x-r,q.y-2.45f*r,q.x+r,q.y-1.65f*r,p);
     }
 
     private void drawWallLinks(Canvas c){
@@ -317,11 +330,13 @@ final class GameView extends View {
                 GameModel.Building end=model.at(x,y);
                 if(end==null||!"wall".equals(end.id))continue;
                 PointF b=tile(x,y);
-                p.setStrokeWidth(tileH*.58f);
+                p.setStrokeWidth(tileH*.47f);
                 p.setColor(0xff754627);
                 c.drawLine(a.x,a.y,b.x,b.y,p);
-                p.setColor(0xffffd383);
+                p.setColor(0xff176576);
                 c.drawLine(a.x,a.y-tileH*.32f,b.x,b.y-tileH*.32f,p);
+                p.setStrokeWidth(tileH*.19f);p.setColor(0xffffd383);
+                c.drawLine(a.x,a.y-tileH*.53f,b.x,b.y-tileH*.53f,p);
             }
         }
         p.setStrokeWidth(1);
@@ -510,7 +525,7 @@ final class GameView extends View {
                 );
             }
 
-            p.setColor(0x40000000);
+            p.setColor(0x30000000);
 
             c.drawOval(
                 new RectF(
@@ -522,16 +537,19 @@ final class GameView extends View {
                 p
             );
 
-            Bitmap bm=
-                packs.building(b.id);
+            if("wall".equals(b.id)){
+                drawPillar(c,q);
+                continue;
+            }
+            Bitmap bm=packs.building(b.id);
 
             if(bm!=null){
                 drawBitmapBottom(
                     c,
                     bm,
                     q.x,
-                    q.y+tileH*.50f,
-                    "wall".equals(b.id)?tileW*.8f:tileW*1.02f
+                    q.y+tileH*.49f,
+                    tileW*.99f
                 );
             }else{
                 p.setColor(0xff8e6449);
@@ -709,7 +727,7 @@ final class GameView extends View {
                 1,
                 model.xp/Math.max(
                     1f,
-                    model.level*100f
+                    model.level*220f
                 )
             )
         );
@@ -780,55 +798,12 @@ final class GameView extends View {
         int color,
         float width
     ){
-        p.setColor(0xf2113140);
-
-        c.drawRoundRect(
-            new RectF(
-                x,
-                18,
-                x+width,
-                68
-            ),
-            16,
-            16,
-            p
-        );
-
-        Bitmap bm=packs.ui(key);
-
-        if(bm!=null){
-            p.setColor(Color.WHITE);
-        c.drawBitmap(
-                bm,
-                null,
-                new RectF(
-                    x+7,
-                    24,
-                    x+43,
-                    60
-                ),
-                p
-            );
-        }else{
-            p.setColor(color);
-
-            c.drawCircle(
-                x+25,
-                43,
-                16,
-                p
-            );
-        }
-
-        text(
-            c,
-            formatNumber(value),
-            x+50,
-            51,
-            13,
-            Color.WHITE,
-            Paint.Align.LEFT
-        );
+        float height=width*.32f;
+        int row=key.equals("gold")?0:key.equals("elixir")?1:2;
+        p.setColor(Color.WHITE);
+        c.drawBitmap(packs.hud(row),null,new RectF(x,14,x+width,14+height),p);
+        text(c,formatNumber(value),x+width*.59f,14+height*.61f,width*.103f,
+             Color.WHITE,Paint.Align.CENTER);
     }
 
     private String formatNumber(int n){
@@ -1003,12 +978,12 @@ final class GameView extends View {
             p.setShader(new LinearGradient(0,r.top,0,r.bottom,
                 i==0?0xffcb612d:0xff156477,i==0?0xff792315:0xff102f41,Shader.TileMode.CLAMP));
             p.setColor(Color.WHITE);
-            c.drawRoundRect(r,12*unit,12*unit,p);
+            if(i==0)c.drawRoundRect(r,12*unit,12*unit,p);
             p.setShader(null);
             p.setStyle(Paint.Style.STROKE);
             p.setStrokeWidth(1.6f*unit);
             p.setColor(i==0?0xffffda86:0xffc89850);
-            c.drawRoundRect(r,12*unit,12*unit,p);
+            if(i==0)c.drawRoundRect(r,12*unit,12*unit,p);
             p.setStyle(Paint.Style.FILL);
             p.setStrokeWidth(1);
             float mid=r.centerX();
@@ -1111,7 +1086,9 @@ final class GameView extends View {
                 selectedBuilding.level
             );
 
-        if(cost<0){
+        if("barracks".equals(selectedBuilding.id)){
+            text(c,"ورود به سربازخانه ◀",left+18,selectedRect.top+59,15,0xffffda72,Paint.Align.LEFT);
+        }else if(cost<0){
             text(
                 c,
                 "حداکثر سطح",
@@ -1243,6 +1220,9 @@ final class GameView extends View {
             selectedBuilding!=null&&
             selectedRect.contains(x,y)
         ){
+            if("barracks".equals(selectedBuilding.id)&&x<=selectedRect.right-145){
+                selectedBuilding=null;listener.army();return true;
+            }
             int cost=
                 NativeBridge.upgradeCost(
                     selectedBuilding.id,
@@ -1295,7 +1275,7 @@ final class GameView extends View {
                 t[1]
             );
 
-            if(!"wall".equals(buildMode.id)||model.online||model.gold<buildMode.cost){
+            if(!"wall".equals(buildMode.id)||model.gold<buildMode.cost){
                 buildMode=null;
                 showBuildHint=false;
             }else showToast("برای پایان دیوارکشی روی یک ساختمان بزن");
@@ -1304,6 +1284,12 @@ final class GameView extends View {
             return true;
         }
 
+        if(hit==null&&selectedBuilding==null){
+            for(GameModel.Building b:model.buildings){
+                PointF q=tile(b.x,b.y),touch=untransform(x,y);
+                if(Math.abs(q.x-touch.x)<tileW*.36f&&q.y-touch.y>=0&&q.y-touch.y<tileW*.64f)hit=b;
+            }
+        }
         if(selectedBuilding!=null && hit==null){
             GameModel.Building moving=selectedBuilding;
             selectedBuilding=null;
@@ -1320,7 +1306,9 @@ final class GameView extends View {
                     hit.level
                 );
 
-            if(cost>=0){
+            if(hit.id.equals("barracks")){
+                toastUntil=0;
+            }else if(cost>=0){
                 showToast(
                     "جابجایی با لمس خانه خالی • ارتقا از پنل"
                 );

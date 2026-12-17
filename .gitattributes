@@ -1,1 +1,4 @@
 server/start.bat text eol=crlf
+
+engine/*.lua text eol=lf
+third_party/lua54/** -text

@@ -1,12 +1,8 @@
-طلوع عصر باستان 8.0.0 • Android 7+ • Java port of the Android game on 8da3997
-Open android/ in Android Studio with SDK 35, JDK 17+ and Gradle 8.9.
-For the release pipeline see scripts/android-ci.sh. Android SDK 35, build tools
-35.0.0, ECJ 3.39 and D8 compile the code and package the included game packs.
-The release APK is signed offline. CI rebuilds and compares the payload,
-checks signatures and alignment, then runs the server and pack tests.
-The signing key and game databases are excluded. Sign future releases with
-the same keystore to allow Android upgrades. Use your own key for a new line.
-The Java client uses the included packs directly. The old LuaJIT/NDK build
-and external asset download scripts do not apply to this branch.
-See server/README.txt for HTTP deployment. Only use test credentials on this
-server. Battle outcomes are client-reported.
+Dawn 9 • Android 7+, ARMv7, ARM64 and x86_64
+Open android/ in Android Studio with SDK 35, JDK 17+, Gradle 8.9, NDK r27c and CMake 3.22.
+For CI run bash scripts/android-ci.sh on Linux with ANDROID_HOME set and the NDK installed at ndk/27.2.12479018.
+scripts/native.sh builds and tests the native simulation, Lua VM and game rules. scripts/embed_gameplay.py regenerates engine/gameplay.inc after trusted gameplay.lua changes.
+Lua 5.4.8 is vendored in third_party/lua54. Its license is in doc/readme.html.
+The server receives engine/rules.lua in its content directory. The Android fallback is zlib.compress(source,9) in assets/dawn/rules.z.
+scripts/audio.py uses numpy and ffmpeg to synthesize the soundtrack and sound effects.
+The signing key and game databases are excluded. The release is signed offline. CI rebuilds and compares the payload and verifies its signature. Use the same key to deliver in-place Android updates.

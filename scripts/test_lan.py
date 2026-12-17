@@ -1,4 +1,4 @@
-import json,urllib.request,urllib.error,hashlib,hmac,time,uuid,base64,zipfile,io
+import zlib,json,urllib.request,urllib.error,hashlib,hmac,time,uuid,base64,zipfile,io
 from PIL import Image
 url='http://127.0.0.1:8456'
 def call(path,b=None,method=None,bad=False):
@@ -15,6 +15,7 @@ def call(path,b=None,method=None,bad=False):
     except urllib.error.HTTPError as ex:r=json.load(ex)
     assert r['ok']!=bad,r
     return r
+tag=uuid.uuid4().hex[:8]
 for _ in range(2):
     session=None
     name=uuid.uuid4().hex[:12]
@@ -35,7 +36,18 @@ for _ in range(2):
     call('buildings/upgrade',dict(instanceId='new'))
     call('army/train',dict(unitId='mage',count=1))
     call('shop/buy',dict(sku='hero_guardian'))
+    if _==0:
+        call('clans/create',dict(name='Dawn',tag=tag))
+        call('chat/clan',dict(message='only clan'))
+    else:
+        call('chat/clan',dict(message='blocked'),bad=True)
+        call('clans/join',dict(tag=tag))
+        assert call('chat/clan?after=0')['messages'][-1]['message']=='only clan'
+    receipt=call('shop/buy',dict(sku='legends'))
+    assert receipt['price']==75 and receipt['reward'] in (1,2,4)
+    call('shop/buy',dict(sku='legends'),bad=True)
     call('chat/global',dict(message='hi'))
+    assert not any(m['message']=='only clan' for m in call('chat/global?after=0')['messages'])
     assert call('chat/global?after=0')['messages']
 m=call('battle/matchmake',{})
 b=dict(matchId=m['matchId'],remaining=dict(guardian=0,mage=1),stars=3,destruction=100)
@@ -43,11 +55,15 @@ assert call('battle/finish',b)['state']['units']['guardian']==0
 call('battle/finish',b,bad=True)
 a=zipfile.ZipFile('releases/Drayven.apk')
 assert not any('CLDRYPK' in name for name in a.namelist())
-files=json.load(urllib.request.urlopen(url+'/content/v1/manifest'))['files']
-assert len(files)==9
+files=json.load(urllib.request.urlopen(url+'/content/v2/manifest'))['files']
+assert len(files)==14
 for name,item in files.items():
-    data=a.read('assets/dawn/'+name+'.png')
-    Image.open(io.BytesIO(data)).verify()
+    if name=='rules':
+        data=zlib.decompress(a.read('assets/dawn/rules.z'))
+        data=data.replace(b'\r\n',b'\n')
+    else:
+        data=a.read('assets/dawn/'+name+'.webp')
+        Image.open(io.BytesIO(data)).verify()
     assert hashlib.sha256(data).hexdigest()==item['hash']
 assert b'irautox.ir:8456' in a.read('classes.dex')
 assert json.load(urllib.request.urlopen(url+'/health'))['ok']

@@ -100,6 +100,15 @@ def route(db,path,b,headers,method,url,raw):
         spend('gold',int(spec['cost']*1.72**(v['level']-1)))
         v['level']+=1
         s['xp']+=12+3*v['level']
+    elif path=='shop/buy' and b.get('sku')=='legends':
+        owned=s.get('kings',0)
+        pool=[flag for flag in (1,2,4) if not owned&flag]
+        check(pool,'collection_complete')
+        price=75 if not owned else 100
+        spend('gems',price)
+        reward=secrets.choice(pool)
+        s['kings']=owned|reward
+        result.update(reward=reward,price=price)
     elif path in ('army/train','shop/buy'):
         if path=='shop/buy':
             check(b['sku']=='hero_guardian')
@@ -137,6 +146,11 @@ def route(db,path,b,headers,method,url,raw):
         s['elixir']+=(1000+110*s['level'])*d//100+t*150
         s['points']=max(0,s['points']+t*24+d//5-15)
         s['xp']+=20+d+t*20
+    elif path=='clans/join':
+        check(not s.get('clan'))
+        clan=q('select name,tag from clans where tag=?',(b['tag'],)).fetchone()
+        check(clan is not None,'clan_not_found')
+        s['clan']=dict(clan)
     elif path=='clans/create':
         check(not s.get('clan') and 1<=len(b['tag'])<=12 and 1<=len(b['name'])<=40)
         q('insert into clans values(?,?)',(b['tag'],b['name']))
@@ -223,18 +237,18 @@ class API(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(b'{"ok":false,"error":"rate_limit"}')
                 return
-            if path.startswith('/content/v1/pack/'):
-                name,digest=path[len('/content/v1/pack/'):].split('/')
+            if path.startswith('/content/v2/pack/'):
+                name,digest=path[len('/content/v2/pack/'):].split('/')
                 with PACKS.open_pack(name,digest) as stream:
                     self.send_response(200)
-                    self.send_header('Content-Type','application/zip')
+                    self.send_header('Content-Type','application/zlib')
                     self.send_header('Content-Length',str(os.fstat(stream.fileno()).st_size))
                     self.end_headers()
                     shutil.copyfileobj(stream,self.wfile)
                 return
             if path=='/health':result={}
-            elif path=='/content/v1/manifest':
-                result=dict(format=1,files=PACKS.refresh())
+            elif path=='/content/v2/manifest':
+                result=dict(format=2,files=PACKS.refresh())
             elif path=='/update':result=dict(versionCode=0)
             else:
                 check(path.startswith('/api/v1/'))

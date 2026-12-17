@@ -13,7 +13,7 @@ import java.util.zip.*;
 
 final class PackManager {
     interface Progress { void update(int percent,String stage); }
-    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages"};
+    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages","kings","fx","barracks","hud","rules"};
     private static final List<String> ICONS=Arrays.asList("attack","shop","army","clan","profile","builder","chat","star","gold","elixir","gem","settings","eagle","scroll","fire","shield");
     private static final List<String> CITY=Arrays.asList("townhall","goldmine","elixircollector","goldstorage","elixirstorage","barracks","armycamp","cannon","archertower","mortar","airdefense","wall","clancastle","pine","rocks","fountain");
     private static final List<String> TROOPS=Arrays.asList("vanguard","ranger","rogue","breaker","brute","mage","guardian","mist","healer","stormcaller");
@@ -28,8 +28,8 @@ final class PackManager {
     private PackManager(Context context){
         app=context.getApplicationContext();
         typeface=Typeface.createFromAsset(app.getAssets(),"fonts/vazir.ttf");
-        cache=new File(app.getFilesDir(),"dawn-v1");
-        index=app.getSharedPreferences("dawn-v1",0);
+        cache=new File(app.getFilesDir(),"dawn-v2");
+        index=app.getSharedPreferences("dawn-v2",0);
         if(base.equals(index.getString("host",""))){
             for(String name:NAMES){
                 String hash=index.getString(name,"");
@@ -46,6 +46,14 @@ final class PackManager {
             Log.w("Dawn","Keeping installed artwork",e);
             progress.update(85,"ادامه با آخرین بسته سالم");
         }
+        try{
+            String id=pm.active.get("rules");
+            if(id==null||!pm.file(id).isFile()||!pm.loadRules(pm.file(id),true)){
+                try(InputStream input=pm.app.getAssets().open("dawn/rules.z")){
+                    NativeBridge.configure(readBytes(input,4096),true);
+                }
+            }
+        }catch(Exception e){Log.w("Dawn","Default rules",e);}
         pm.image("valley");
         pm.image("icons");
         return pm;
@@ -61,7 +69,7 @@ final class PackManager {
     }
 
     private HttpURLConnection connect(String path)throws IOException{
-        HttpURLConnection conn=(HttpURLConnection)new URL(base+"/content/v1/"+path).openConnection();
+        HttpURLConnection conn=(HttpURLConnection)new URL(base+"/content/v2/"+path).openConnection();
         conn.setInstanceFollowRedirects(false);
         conn.setUseCaches(false);
         conn.setConnectTimeout(3500);
@@ -79,20 +87,39 @@ final class PackManager {
                 data.write(buf,0,n);
             }
             JSONObject root=new JSONObject(data.toString("UTF-8"));
-            if(root.getInt("format")!=1)throw new IOException("Incompatible artwork");
+            if(root.getInt("format")!=2)throw new IOException("Incompatible artwork");
             return root.getJSONObject("files");
         }finally{conn.disconnect();}
     }
 
-    private File file(String digest){return new File(cache,digest+".png");}
+    private File file(String digest){return new File(cache,digest+".bin");}
 
-    private boolean valid(File f,String digest,int bytes)throws Exception{
-        if(!f.isFile()||f.length()!=bytes)return false;
+    private static byte[] readBytes(InputStream in,int max)throws IOException{
+        ByteArrayOutputStream data=new ByteArrayOutputStream();
+        byte[] buffer=new byte[4096];
+        for(int n;(n=in.read(buffer))!=-1;){
+            if(data.size()+n>max)throw new IOException("Pack too large");
+            data.write(buffer,0,n);
+        }
+        return data.toByteArray();
+    }
+    private boolean loadRules(File file,boolean install)throws IOException{
+        try(InputStream in=new FileInputStream(file)){
+            return NativeBridge.configure(readBytes(in,4096),install);
+        }
+    }
+    private boolean valid(String name,File f,String digest,int bytes)throws Exception{
+        if(!f.isFile())return false;
+        if(name.equals("rules")){
+            if(!loadRules(f,false))return false;
+            try(InputStream in=new InflaterInputStream(new FileInputStream(f))){return hash(in).equals(digest);}
+        }
+        if(f.length()!=bytes)return false;
         try(InputStream in=new FileInputStream(f)){if(!hash(in).equals(digest))return false;}
         BitmapFactory.Options options=new BitmapFactory.Options();
         options.inJustDecodeBounds=true;
         BitmapFactory.decodeFile(f.getPath(),options);
-        return "image/png".equals(options.outMimeType)&&options.outWidth>=32&&options.outHeight>=32
+        return "image/webp".equals(options.outMimeType)&&options.outWidth>=32&&options.outHeight>=32
             &&options.outWidth<=4096&&options.outHeight<=4096&&(long)options.outWidth*options.outHeight<=4194304;
     }
 
@@ -101,31 +128,20 @@ final class PackManager {
         HttpURLConnection conn=null;
         try{
             conn=connect("pack/"+name+"/"+digest);
-            if(conn.getContentLength()<0||conn.getContentLength()>size+1024)throw new IOException("ZIP length");
-            try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(conn.getInputStream()));
+            boolean lua=name.equals("rules");
+            if(conn.getContentLength()<1||conn.getContentLength()>size+8192)throw new IOException("Zlib length");
+            try(InputStream raw=new BufferedInputStream(conn.getInputStream());
+                InputStream in=lua?raw:new InflaterInputStream(raw);
                 FileOutputStream out=new FileOutputStream(part)){
-                ZipEntry entry=zip.getNextEntry();
-                if(entry==null||!entry.getName().equals(name+".png")||entry.getMethod()!=ZipEntry.STORED||entry.getSize()!=size)
-                    throw new IOException("Unexpected pack");
-                byte[] buf=new byte[32768];
-                int total=0,last=-1;
-                for(int n;(n=zip.read(buf))!=-1;){
-                    total+=n;
-                    if(total>size)throw new IOException("Overflow");
-                    out.write(buf,0,n);
-                    int percent=100*total/size;
-                    if(percent!=last){
-                        progress.update(10+pos*8+percent*8/100,"دریافت "+name+"  "+percent+"٪");
-                        last=percent;
-                    }
-                }
-                if(total!=size||zip.getNextEntry()!=null)throw new IOException("Invalid pack");
+                out.write(readBytes(in,lua?4096:size));
                 out.getFD().sync();
             }
-            if(!valid(part,digest,size))throw new IOException("Corrupt PNG");
-            Bitmap probe=BitmapFactory.decodeFile(part.getPath());
-            if(probe==null)throw new IOException("Unsupported artwork");
-            probe.recycle();
+            if(!valid(name,part,digest,size))throw new IOException("Invalid "+name);
+            if(!lua){
+                Bitmap probe=BitmapFactory.decodeFile(part.getPath());
+                if(probe==null)throw new IOException("Unsupported artwork");
+                probe.recycle();
+            }
             if(!part.renameTo(file(digest)))throw new IOException("Cannot install");
         }finally{if(conn!=null)conn.disconnect();part.delete();}
     }
@@ -143,10 +159,12 @@ final class PackManager {
             String digest=spec.getString("hash");
             int size=spec.getInt("bytes");
             if(!digest.matches("[0-9a-f]{64}")||size<32||size>8388608)throw new IOException("Bad metadata");
-            try(InputStream local=app.getAssets().open("dawn/"+name+".png")){
+            progress.update(10+i*75/NAMES.length,"بررسی بسته "+(i+1)+" از "+NAMES.length);
+            try(InputStream local=name.equals("rules")?new InflaterInputStream(app.getAssets().open("dawn/rules.z")):app.getAssets().open("dawn/"+name+".webp")){
                 if(digest.equals(hash(local)))continue;
             }
-            if(!valid(file(digest),digest,size)){
+            if(!valid(name,file(digest),digest,size)){
+                progress.update(10+i*75/NAMES.length,"دریافت "+name);
                 download(name,digest,size,progress,i);
                 count++;
             }
@@ -161,13 +179,13 @@ final class PackManager {
         File[] old=cache.listFiles();
         if(old!=null)for(File f:old){
             String key=f.getName();
-            if(key.endsWith(".part")||(key.endsWith(".png")&&!next.containsValue(key.substring(0,key.length()-4))))f.delete();
+            if(key.endsWith(".part")||(key.endsWith(".bin")&&!next.containsValue(key.substring(0,key.length()-4))))f.delete();
         }
         progress.update(88,count==0?"تصاویر آماده‌اند":count+" بسته نصب شد");
     }
 
     static Bitmap bundled(Context c,String name){
-        try(InputStream in=c.getAssets().open("dawn/"+name+".png")){return BitmapFactory.decodeStream(in);}
+        try(InputStream in=c.getAssets().open("dawn/"+name+".webp")){return BitmapFactory.decodeStream(in);}
         catch(IOException e){throw new IllegalStateException(name,e);}
     }
 
@@ -201,6 +219,23 @@ final class PackManager {
             images.put(key,b);
         }
         return b;
+    }
+    Bitmap hud(int row){
+        String key="hud"+row;
+        if(!images.containsKey(key)){
+            Bitmap sheet=image("hud");int h=sheet.getHeight()/4;
+            images.put(key,Bitmap.createBitmap(sheet,0,row*h,sheet.getWidth(),h));
+        }
+        return images.get(key);
+    }
+    Bitmap effect(int row,int frame){return cell("fx",row*4+Math.min(3,frame),4,false);}
+    Bitmap king(int i){
+        String key="king"+i;
+        if(!images.containsKey(key)){
+            Bitmap sheet=image("kings");int w=sheet.getWidth()/3;
+            images.put(key,Bitmap.createBitmap(sheet,i*w,0,w,sheet.getHeight()));
+        }
+        return images.get(key);
     }
     Bitmap panel(int index){return cell("panels",index,2,false);}
     Bitmap ui(String id){return cell("icons",ICONS.indexOf(id),4,false);}

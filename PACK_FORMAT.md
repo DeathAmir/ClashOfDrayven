@@ -1,7 +1,7 @@
-# Dawn 8 content
+# Dawn 9 packs
 
-The Android app includes nine PNGs from `android/app/src/main/assets/dawn`. The two server archives ship the same files in `content/`. Keep file names, layout, transparency and pixel dimensions when replacing artwork. Read [server instructions](server/README.txt) for deployment.
+The server ships 13 WebP images and an editable rules.lua table. Preserve the sheet layout and filenames. See [server instructions](server/README.txt).
 
-The game requests `GET /content/v1/manifest` during loading. The publisher checks the allowlist, detects replaced files, validates the PNG structure and chunk CRCs, and atomically caches a one-entry ZIP per image. The manifest maps names to SHA-256 digests of the raw images and byte lengths. The client downloads only missing versions from `/content/v1/pack/{name}/{hash}`. It checks the ZIP entry name, length, digest, image dimensions and decoding before switching the active set. Missing files use built-in artwork. On failure it retains the previous index. Only PNG content can be installed. New rules, Java code or extra unit types require a client release.
+GET /content/v2/manifest returns the uncompressed byte count and SHA-256 for each asset. The client requests only missing revisions at /content/v2/pack/{name}/{hash}. Each response is a single zlib stream. The client validates the decoded length, digest and image dimensions, then commits the active set after all files pass. On failure it keeps the last set. The packaged rules.z and downloaded Lua cache remain compressed. The client uses its own bundled images when overrides disappear.
 
-HTTP does not authenticate the manifest. Use an isolated network or VPN. Do not send sensitive credentials over this transport.
+Only the numeric balance table is updated remotely. The server and native parser restrict keys, order, syntax, size and ranges. Trusted gameplay functions ship inside the signed native library. HTTP provides no confidentiality or server authentication. Use test credentials and a trusted network or VPN. The server still relies on client-reported battle results.

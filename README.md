@@ -1,14 +1,14 @@
 # طلوع عصر باستان
 
-![طلوع عصر باستان](android/app/src/main/assets/dawn/title.png)
+![طلوع عصر باستان](android/app/src/main/assets/dawn/title.webp)
 
-نسخهٔ ۸ اندروید با سرور ویندوز و لینوکس، نبرد ایزومتریک و به‌روزرسانی خودکار تصاویر
+نسخهٔ ۹ اندروید با سرور ویندوز و لینوکس، نبرد ایزومتریک و به‌روزرسانی خودکار تصاویر
 
 [دانلود APK](releases/Drayven.apk) · [راهنمای سرور](server/README.txt) · [پک تصاویر](PACK_FORMAT.md) · [ساخت](BUILD-LAN.txt)
 
-برای ویندوز از خروجی Dawn-Windows-x64 در Actions استفاده کنید. تمام فایل‌ها را استخراج و start.bat را اجرا کنید. نسخهٔ ۸ به فایل APK روی سرور نیاز ندارد. اطلاعات ورود روی HTTP رمزگذاری نمی‌شود.
+برای ویندوز از خروجی Dawn-Windows-x64-9 در Actions استفاده کنید. تمام فایل‌ها را استخراج و start.bat را اجرا کنید. نسخهٔ ۹ به فایل APK روی سرور نیاز ندارد. اطلاعات ورود روی HTTP رمزگذاری نمی‌شود.
 
-![دشت پارس](android/app/src/main/assets/dawn/valley.png)
+![دشت پارس](android/app/src/main/assets/dawn/valley.webp)
 
 <details><summary>Legacy 7.1 client notes</summary>
 

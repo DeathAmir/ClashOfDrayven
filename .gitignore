@@ -16,3 +16,7 @@ server/update.apk
 server/pack_cache/
 server/__pycache__/
 server/content/*.png
+
+build-native/
+server/content/*.webp
+server/content/rules.*

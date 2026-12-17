@@ -1,32 +1,24 @@
-"""One ZIP per changed PNG. Only explicitly named graphics can be published."""
+"""Zlib packs for game artwork and bounded Lua balance tables."""
 import hashlib
 import os
 import struct
 import threading
-import zipfile
+import re
 import zlib
 from pathlib import Path
 
-NAMES = ('city','army','heroes','mages','panels','title','icons','valley','loading')
+NAMES = ('city','army','heroes','mages','panels','title','icons','valley','loading','kings','fx','barracks','hud','rules')
 LIMIT = 8*1024*1024
 
-def validate(data):
-    if not data.startswith(b'\x89PNG\r\n\x1a\n') or len(data)>LIMIT:
-        raise ValueError('bad PNG')
-    pos=8
-    while pos+12<=len(data):
-        size, kind=struct.unpack_from('>I4s',data,pos)
-        end=pos+8+size
-        if end+4>len(data) or zlib.crc32(data[pos+4:end])!=int.from_bytes(data[end:end+4],'big'):
-            raise ValueError('incomplete PNG')
-        if pos==8:
-            w,h=struct.unpack_from('>II',data,pos+8)
-            if kind!=b'IHDR' or not (32<=w<=4096 and 32<=h<=4096 and w*h<=4194304):
-                raise ValueError('unsupported dimensions')
-        pos=end+4
-        if kind==b'IEND' and pos==len(data):
-            return
-    raise ValueError('missing PNG end')
+def validate(name,data):
+    if name=='rules':
+        keys=('march','damage','defense','heal','solar','freeze','cooldown','siege')
+        pattern=r'return [{]' + ''.join(r'\s*'+k+r'\s*=\s*([0-9]+(?:[.][0-9]+)?)\s*,' for k in keys)+r'\s*[}]\s*'
+        match=re.fullmatch(pattern,data.decode('ascii'))
+        if not match or len(data)>2048 or any(len(v)>12 or not .1<=float(v)<=limit for v,limit in zip(match.groups(),(2,3,3,200,300,5,12,8))):
+            raise ValueError('unsupported Lua rules')
+    elif len(data)<32 or data[:4]!=b'RIFF' or data[8:12]!=b'WEBP' or int.from_bytes(data[4:8],'little')+8!=len(data):
+        raise ValueError('bad WebP')
 
 class Publisher:
     def __init__(self, source, cache):
@@ -39,7 +31,9 @@ class Publisher:
         with self.lock:
             self.cache.mkdir(parents=True,exist_ok=True)
             for name in NAMES:
-                path=self.source/(name+'.png')
+                path=self.source/(name+('.lua' if name=='rules' else '.webp'))
+                if name=='rules' and not path.is_file() and self.source.name=='dawn':
+                    path=Path(__file__).resolve().parents[1]/'engine'/'rules.lua'
                 if not path.is_file() or path.is_symlink():
                     self.entries.pop(name,None)
                     continue
@@ -50,13 +44,12 @@ class Publisher:
                         continue
                     if stat.st_size>LIMIT:raise ValueError('too large')
                     data=path.read_bytes()
-                    validate(data)
+                    validate(name,data)
                     digest=hashlib.sha256(data).hexdigest()
-                    dest=self.cache/(name+'-'+digest+'.zip')
+                    dest=self.cache/(name+'-'+digest+'.z')
                     if not dest.exists():
                         tmp=dest.with_suffix('.tmp')
-                        with zipfile.ZipFile(tmp,'w',zipfile.ZIP_STORED) as archive:
-                            archive.writestr(name+'.png',data)
+                        tmp.write_bytes(zlib.compress(data,9))
                         os.replace(tmp,dest)
                     self.entries[name]=(stamp,digest,len(data))
                 except (ValueError,OSError,struct.error) as error:
@@ -67,4 +60,4 @@ class Publisher:
         with self.lock:
             if name not in self.entries or self.entries[name][1]!=digest:
                 raise ValueError('refresh_manifest')
-            return (self.cache/(name+'-'+digest+'.zip')).open('rb')
+            return (self.cache/(name+'-'+digest+'.z')).open('rb')

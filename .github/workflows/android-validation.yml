@@ -22,10 +22,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           Copy-Item server/catalog.json,server/README.txt,server/start.bat,LICENSE dist/DawnServer/
           Copy-Item -Recurse android/app/src/main/assets/dawn dist/DawnServer/content
+          Copy-Item engine/rules.lua dist/DawnServer/content/
           python scripts/test_content.py dist/DawnServer
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Windows-x64
+          name: Dawn-Windows-x64-9
           path: dist/DawnServer/
           if-no-files-found: error
   build:
@@ -37,6 +38,14 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: test -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" && test -f "$ANDROID_HOME/platforms/android-35/android.jar" || sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Install NDK r27c
+        run: |
+          if [ ! -x "$ANDROID_HOME/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/clang" ]; then
+            curl -fsSL --retry 3 https://dl.google.com/android/repository/android-ndk-r27c-linux.zip -o ndk.zip
+            unzip -q ndk.zip 'android-ndk-r27c/toolchains/llvm/prebuilt/linux-x86_64/*'
+            mkdir -p "$ANDROID_HOME/ndk"
+            mv android-ndk-r27c "$ANDROID_HOME/ndk/27.2.12479018"
+          fi
       - name: Compile and check signed APK
         run: bash scripts/android-ci.sh
       - name: Test server and packs
@@ -46,17 +55,18 @@ jobs:
           python -m pip install pillow
           python scripts/test_content.py
           cp -r android/app/src/main/assets/dawn server/content
+          cp engine/rules.lua server/content/
           python server/server.py &
           sleep 1
           python scripts/test_lan.py
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Android-8
+          name: Dawn-Android-9
           path: releases/Drayven.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Server-8
+          name: Dawn-Server-9
           path: |
             server/*.py
             server/catalog.json
@@ -64,5 +74,6 @@ jobs:
             server/start.bat
             server/install.sh
             server/drayven.service
-            server/content/*.png
+            server/content/*.webp
+            server/content/rules.lua
             LICENSE

@@ -3,11 +3,15 @@ plugins { id 'com.android.application' }
 android {
     namespace 'ir.irautox.clashofdrayven'
     compileSdk 35
+    ndkVersion "27.2.12479018"
+    externalNativeBuild { cmake { path file("../../engine/CMakeLists.txt") } }
     defaultConfig {
         applicationId 'ir.irautox.clashofdrayven'
         minSdk 24
         targetSdk 35
-        versionCode 80000
-        versionName '8.0.0'
+        versionCode 90000
+        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+        externalNativeBuild { cmake { arguments "-DANDROID_STL=c++_static" } }
+        versionName '9.0.0'
     }
 }
