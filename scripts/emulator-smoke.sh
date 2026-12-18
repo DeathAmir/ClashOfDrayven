@@ -1,12 +1,20 @@
 #!/bin/bash
 set -eu
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-mkdir -p captures
-echo 'no' | avdmanager create avd --force -n dawn12 -k 'system-images;android-32;google_apis;x86_64' -d pixel_4
-emulator @dawn12 -no-metrics -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -memory 2048 >captures/boot.log 2>&1 &
+export ANDROID_AVD_HOME="$RUNNER_TEMP/avds"
+mkdir -p captures "$ANDROID_AVD_HOME"
+echo 'no' | avdmanager create avd --force -n dawn12 --path "$ANDROID_AVD_HOME/dawn12.avd" -k 'system-images;android-32;google_apis;x86_64' -d pixel_4
+test -s "$ANDROID_AVD_HOME/dawn12.avd/config.ini"
+printf 'avd.ini.encoding=UTF-8\npath=%s/dawn12.avd\ntarget=android-32\n' "$ANDROID_AVD_HOME" > "$ANDROID_AVD_HOME/dawn12.ini"
+emulator -list-avds | grep -Fx dawn12
+adb start-server
+emulator @dawn12 -no-metrics -no-window -gpu swiftshader -noaudio -no-snapshot -no-boot-anim -memory 2048 >captures/boot.log 2>&1 &
 emu=$!
-trap 'timeout 6 adb logcat -d -b crash > captures/crash.log || true; tail -30 captures/boot.log; tail -30 captures/crash.log; kill "$emu" ' EXIT
-timeout 150 adb wait-for-device
+trap 'timeout 6 adb logcat -d -b crash > captures/crash.log || true; tail -30 captures/boot.log; tail -30 captures/crash.log; kill "$emu" || true' EXIT
+for i in $(seq 1 50);do
+    kill -0 "$emu" || exit 1
+    if timeout 2 adb wait-for-device; then break; fi
+done
 for i in $(seq 1 90); do
     if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
     sleep 2
