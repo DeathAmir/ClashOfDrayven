@@ -5,6 +5,14 @@ import java.util.*;
 
 final class GameModel {
     int kings=0;
+    int count(String id){int n=0;for(Building b:buildings)if(id.equals(b.id))n++;return n;}
+    int levelOf(String id){int n=0;for(Building b:buildings)if(id.equals(b.id))n=Math.max(n,b.level);return n;}
+    static final String[] royals={"cyrus","shapur","nader"};
+    void mobilize(){
+        if(count("hall")==0)return;
+        for(int i=0;i<3;i++)if((kings&(1<<i))!=0)units.put(royals[i],1);
+    }
+
     int gold=7000,elixir=7000,gems=250,xp=0,level=1,points=1000,playerId=0,townHallLevel=1;
     String raidNotice="";
     boolean tutorialDone=false,starterGiftClaimed=false,online=false;
@@ -12,7 +20,7 @@ final class GameModel {
     final LinkedHashMap<String,Integer> units=new LinkedHashMap<>();
     String clanName=null,clanTag=null,username="فرمانده";
     GameModel(){for(GameCatalog.UnitSpec u:GameCatalog.UNITS)units.put(u.id,0);}
-    static GameModel freshOffline(){GameModel m=new GameModel();m.buildings.add(new Building("starter-townhall","townhall",9,9,1));return m;}
+    static GameModel freshOffline(){GameModel m=new GameModel();m.buildings.add(new Building("starter-barracks","barracks",11,9,1));m.buildings.add(new Building("starter-townhall","townhall",9,9,1));return m;}
     static GameModel from(JSONObject root)throws JSONException{
         JSONObject s=root.has("state")?root.getJSONObject("state"):root;GameModel m=new GameModel();
         JSONObject user=root.optJSONObject("user");if(user!=null){m.playerId=user.optInt("id",0);m.username=user.optString("username",m.username);m.points=user.optInt("points",m.points);}

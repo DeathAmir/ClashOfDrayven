@@ -13,7 +13,7 @@ final class BattleView extends View {
     private final PackManager packs;private final GameModel model;private final Listener listener;private final String playerName;private final ArrayList<Enemy>enemies=new ArrayList<>();private final ArrayList<Fighter>fighters=new ArrayList<>();private final ArrayList<Card>cards=new ArrayList<>();private final Typeface dry;
     private String selected;private long started=System.currentTimeMillis(),lastFrame=System.nanoTime();private boolean ended=false,townHallDown=false,rewardApplied=false;private final RectF returnButton=new RectF();private int finalStars,finalDestruction,finalGold,finalElixir;
     BattleView(Context c,GameModel m,PackManager p,String n,Listener l){this(c,m,p,n,null,l);}
-    BattleView(Context context,GameModel model,PackManager packs,String playerName,JSONObject match,Listener listener){super(context);this.model=model;skin=match==null?0:match.optInt("skin");this.packs=packs;this.playerName=playerName==null?"فرمانده":playerName;this.listener=listener;this.dry=packs.font();setLayerType(View.LAYER_TYPE_SOFTWARE,null);setLayoutDirection(View.LAYOUT_DIRECTION_RTL);if(!createFromMatch(match))createEnemyBase();Collections.sort(enemies,(a,b)->Float.compare(a.y,b.y));setFocusable(true);}
+    BattleView(Context context,GameModel model,PackManager packs,String playerName,JSONObject match,Listener listener){super(context);this.model=model;guards=match==null?0:match.optInt("guards");skin=match==null?0:match.optInt("skin");this.packs=packs;this.playerName=playerName==null?"فرمانده":playerName;this.listener=listener;this.dry=packs.font();setLayerType(View.LAYER_TYPE_SOFTWARE,null);setLayoutDirection(View.LAYOUT_DIRECTION_RTL);if(!createFromMatch(match))createEnemyBase();Collections.sort(enemies,(a,b)->Float.compare(a.y,b.y));setFocusable(true);}
     private boolean createFromMatch(JSONObject match){try{if(match==null)return false;JSONObject defender=match.optJSONObject("defender");JSONObject state=defender==null?null:defender.optJSONObject("state");JSONArray bs=state==null?null:state.optJSONArray("buildings");if(bs==null||bs.length()==0)return false;for(int i=0;i<bs.length()&&i<400;i++){JSONObject b=bs.getJSONObject(i);String id=b.optString("definitionId","townhall");int x=b.optInt("x",9),y=b.optInt("y",9),level=Math.max(1,b.optInt("level",1));float nx=.50f+(x-y)*.018f,ny=.17f+(x+y)*.0156f;enemies.add(new Enemy(id,nx,ny,level,NativeBridge.enemyHp(id,Math.max(model.level,level))));}return!enemies.isEmpty();}catch(Exception ex){enemies.clear();return false;}}
     private void createEnemyBase(){String[]ids={"townhall","cannon","archertower","goldmine","elixircollector","mortar","goldstorage","elixirstorage","barracks","armycamp","clancastle","airdefense"};float[][]pos={{.50f,.42f},{.29f,.33f},{.70f,.31f},{.37f,.56f},{.64f,.58f},{.50f,.25f},{.22f,.49f},{.78f,.49f},{.41f,.28f},{.59f,.29f},{.50f,.58f},{.76f,.28f}};for(int i=0;i<ids.length;i++)enemies.add(new Enemy(ids[i],pos[i][0],pos[i][1],Math.max(1,model.level/3),NativeBridge.enemyHp(ids[i],model.level)));}
     @Override protected void onDraw(Canvas c){super.onDraw(c);c.scale(densityScale(),densityScale());long n=System.nanoTime();float dt=Math.min(.05f,(n-lastFrame)/1_000_000_000f);lastFrame=n;if(!ended){if(model.online)playback(dt);else update(dt);}int w=logicalWidth(),h=logicalHeight();drawField(c,w,h);drawEnemies(c,w,h);drawFighters(c,w,h);drawShots(c,w,h);drawHits(c,w,h);drawTop(c,w,h);drawTroopBar(c,w,h);if(ended)drawResult(c,w,h);else{
@@ -25,7 +25,7 @@ final class BattleView extends View {
         postInvalidateOnAnimation();
     }}
     private float[] unitRows=new float[0],targetRows=new float[0];
-    private int skin,frame;
+    private int skin,frame,guards;
     private final ColorFilter[] tint={null,new LightingColorFilter(0xffbfdfff,0x00001020),new LightingColorFilter(0xffffb699,0x00200800)};
     private final RectF send=new RectF();
     private boolean busy;
@@ -74,7 +74,7 @@ final class BattleView extends View {
         for(int i=0;i<changes.length();i++){
             JSONArray v=changes.optJSONArray(i);Enemy e=enemies.get(v.optInt(0));
             e.hp=(float)v.optDouble(1);
-            if(e.hp<=0&&!e.dead){e.dead=true;sound("collapse");}
+            if(e.hp<=0&&!e.dead){e.dead=true;if(e.id.equals("townhall"))townHallDown=true;sound("collapse");}
         }
     }
     private float victoryDelay;
@@ -276,6 +276,10 @@ final class BattleView extends View {
             if(skin!=0)p.setColorFilter(tint[skin]);
             if(b!=null)drawBitmapBottom(c,b,x,y+width*.24f,width);
             p.setColorFilter(null);
+            if(e.id.equals("hall"))for(int i=0;i<3;i++)if((guards&(1<<i))!=0){
+                double angle=android.os.SystemClock.uptimeMillis()*.0009+i*2.094;
+                drawBitmapBottom(c,packs.champion(i,Math.sin(angle)>0),x+(float)Math.cos(angle)*width,y+(float)Math.sin(angle)*width*.5f,width*.8f);
+            }
             if(e.hp<e.maxHp)health(c,x,y-width*.82f,e.hp/e.maxHp);
         }
     }
@@ -304,7 +308,8 @@ final class BattleView extends View {
                 p.setStyle(Paint.Style.FILL);
                 p.setStrokeWidth(1);
             }
-            Bitmap b=packs.unitFrame(f.id,f.dir);
+            int royal=Arrays.asList(GameModel.royals).indexOf(f.id);
+            Bitmap b=royal<0?packs.unitFrame(f.id,f.dir):packs.champion(royal,f.dir=='l');
             p.setColor(0x55000000);
             c.drawOval(x-17,y+5,x+17,y+15,p);
             p.setColor(Color.WHITE);
@@ -322,9 +327,10 @@ final class BattleView extends View {
             health(c,x,y+5-width-lift,f.hp/f.maxHp);
         }
     }
-    private void drawTop(Canvas c,int w,int h){p.setColor(0xe91a2831);c.drawRoundRect(new RectF(18,14,w-18,82),19,19,p);text(c,playerName,42,46,17,Color.WHITE,Paint.Align.LEFT);text(c,"نبرد",42,68,11,0xffa8bbc2,Paint.Align.LEFT);int sec=Math.max(0,(int)((DURATION_MS-(System.currentTimeMillis()-started)+999)/1000));text(c,String.format(Locale.US,"%d:%02d",sec/60,sec%60),w/2f,55,24,Color.WHITE,Paint.Align.CENTER);int destruction=destruction(),stars=NativeBridge.battleStars(destruction,townHallDown);text(c,destruction+"٪",w-210,47,18,Color.WHITE,Paint.Align.LEFT);drawStars(c,w-120,25,stars,26,31);int[]loot=NativeBridge.lootPreview(model.level);text(c,"غنیمت احتمالی "+(loot!=null?loot[0]:0)+" طلا",w-300,70,11,0xffd8e5d9,Paint.Align.LEFT);}
+    private void drawTop(Canvas c,int w,int h){p.setColor(0xe91a2831);c.drawRoundRect(new RectF(18,14,w-18,82),19,19,p);text(c,playerName,42,46,17,Color.WHITE,Paint.Align.LEFT);text(c,"نبرد",42,68,11,0xffa8bbc2,Paint.Align.LEFT);int sec=Math.max(0,(int)((DURATION_MS-(System.currentTimeMillis()-started)+999)/1000));text(c,String.format(Locale.US,"%d:%02d",sec/60,sec%60),w/2f,55,24,Color.WHITE,Paint.Align.CENTER);int destruction=destruction(),stars=NativeBridge.battleStars(destruction,townHallDown);text(c,destruction+"٪",w-210,47,18,Color.WHITE,Paint.Align.LEFT);drawStars(c,w-120,25,stars,26,31);p.setColor(0xff10151e);c.drawRoundRect(w-300,60,w-125,68,4,4,p);
+        p.setColor(0xffffad38);c.drawRoundRect(w-300,60,w-300+destruction*1.75f,68,4,4,p);}
     private void drawStars(Canvas c,float x,float y,int count,float size,float step){for(int i=0;i<3;i++){Bitmap star=packs.ui("star");RectF r=new RectF(x+i*step,y,x+i*step+size,y+size);if(star!=null){p.setAlpha(i<count?255:55);c.drawBitmap(star,null,r,p);p.setAlpha(255);}else text(c,i<count?"★":"☆",r.centerX(),r.bottom,20,i<count?0xffffcf45:0xff71818a,Paint.Align.CENTER);}}
-    private void drawTroopBar(Canvas c,int w,int h){cards.clear();p.setColor(0xf2162229);c.drawRect(0,h*.82f,w,h,p);int available=0;for(GameCatalog.UnitSpec u:GameCatalog.UNITS)if(model.units.getOrDefault(u.id,0)>0)available++;if(available==0){text(c,"نیرویی برای اعزام باقی نمانده",w/2f,h*.91f,17,0xffd7e0e4,Paint.Align.CENTER);return;}float gap=10,cardW=Math.min(112f,(w-40-gap*(available-1))/available),total=available*cardW+(available-1)*gap,x=(w-total)/2f,y=h*.835f,cardH=h*.145f;for(GameCatalog.UnitSpec u:GameCatalog.UNITS){int count=model.units.getOrDefault(u.id,0);if(count<=0)continue;RectF r=new RectF(x,y,x+cardW,y+cardH);cards.add(new Card(u.id,r));boolean sel=u.id.equals(selected);p.setColor(sel?0xfff0b934:0xff384a54);c.drawRoundRect(r,14,14,p);Bitmap b=packs.unit(u.id);if(b!=null)c.drawBitmap(b,null,new RectF(r.left+8,r.top+7,r.left+cardW*.63f,r.bottom-8),p);text(c,"×"+count,r.right-10,r.top+25,13,Color.WHITE,Paint.Align.RIGHT);text(c,u.name,r.centerX(),r.bottom-10,10,Color.WHITE,Paint.Align.CENTER);x+=cardW+gap;}}
+    private void drawTroopBar(Canvas c,int w,int h){cards.clear();p.setColor(0xf2162229);c.drawRect(0,h*.82f,w,h,p);int available=0;for(GameCatalog.UnitSpec u:GameCatalog.UNITS)if(model.units.getOrDefault(u.id,0)>0)available++;if(available==0){text(c,"نیرویی برای اعزام باقی نمانده",w/2f,h*.91f,17,0xffd7e0e4,Paint.Align.CENTER);return;}float gap=5,cardW=Math.min(122f,(w-40-gap*(available-1))/available),total=available*cardW+(available-1)*gap,x=(w-total)/2f,y=h*.835f,cardH=h*.145f;for(GameCatalog.UnitSpec u:GameCatalog.UNITS){int count=model.units.getOrDefault(u.id,0);if(count<=0)continue;RectF r=new RectF(x,y,x+cardW,y+cardH);cards.add(new Card(u.id,r));boolean sel=u.id.equals(selected);p.setColor(sel?0xfff0b934:0xff384a54);c.drawRoundRect(r,14,14,p);Bitmap b=packs.unit(u.id);if(b!=null)c.drawBitmap(b,null,new RectF(r.centerX()-cardW*.29f,r.top+3,r.centerX()+cardW*.29f,r.bottom-23),p);text(c,"×"+count,r.right-4,r.top+18,14,Color.WHITE,Paint.Align.RIGHT);text(c,u.name,r.centerX(),r.bottom-7,12,Color.WHITE,Paint.Align.CENTER);x+=cardW+gap;}}
     private int destruction(){int dead=0;for(Enemy e:enemies)if(e.dead)dead++;return Math.round(dead*100f/enemies.size());}
     private void endBattle(){if(ended)return;ended=true;finalDestruction=destruction();finalStars=NativeBridge.battleStars(finalDestruction,townHallDown);int[]reward=NativeBridge.battleReward(model.level,finalDestruction,finalStars);finalGold=reward!=null&&reward.length>0?Math.max(0,reward[0]):0;finalElixir=reward!=null&&reward.length>1?Math.max(0,reward[1]):0;rewardApplied=true;invalidate();}
     private void drawResult(Canvas c,int w,int h){p.setColor(0xcc071014);c.drawRect(0,0,w,h,p);RectF panel=new RectF(w*.23f,h*.18f,w*.77f,h*.76f);p.setColor(0xff253740);c.drawRoundRect(panel,30,30,p);p.setColor(Color.WHITE);c.drawBitmap(packs.panel(2),null,panel,p);text(c,finalStars>=1?"پیروزی":"نبرد تمام شد",w/2f,h*.29f,30,Color.WHITE,Paint.Align.CENTER);drawStars(c,w/2f-55,h*.34f,finalStars,34,38);text(c,finalDestruction+"٪ تخریب",w/2f,h*.49f,20,Color.WHITE,Paint.Align.CENTER);text(c,model.online?"ثبت نتیجه با بازگشت به دهکده":"ذخیره در دهکده با بازگشت",w/2f,h*.57f,14,0xffe6f0e4,Paint.Align.CENTER);returnButton.set(w*.38f,h*.63f,w*.62f,h*.71f);p.setColor(0xffd9952c);c.drawRoundRect(returnButton,16,16,p);text(c,"بازگشت",returnButton.centerX(),returnButton.centerY()+6,15,Color.WHITE,Paint.Align.CENTER);}

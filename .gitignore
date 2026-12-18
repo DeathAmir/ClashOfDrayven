@@ -21,3 +21,5 @@ build-native/
 server/content/*.webp
 server/content/rules.*
 /server/payments.json
+*.pem
+server/content/gameplay.lua

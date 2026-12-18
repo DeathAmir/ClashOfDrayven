@@ -47,13 +47,15 @@ final class ApiClient {
 
     private void acceptSession(JSONObject r)throws JSONException{token=r.getString("token");signingKey=r.optString("sessionKey",null);session.save(token,signingKey);}
     JSONObject request(String method,String path,JSONObject body,boolean signed)throws Exception{
-        URL url=new URL(NativeBridge.serverBase()+path);HttpURLConnection c=(HttpURLConnection)url.openConnection();c.setInstanceFollowRedirects(false);c.setRequestMethod(method);c.setConnectTimeout(3000);c.setReadTimeout(10000);c.setUseCaches(false);c.setRequestProperty("Accept","application/json");c.setRequestProperty("User-Agent","ClashOfDrayven/7 Android IrAutoX");c.setRequestProperty("X-Drayven-Engine",NativeBridge.version());
+        JSONObject c=new JSONObject();
         byte[]data=body==null?new byte[0]:body.toString().getBytes(StandardCharsets.UTF_8);
-        String cleanPath=url.getPath()+(url.getQuery()==null?"":"?"+url.getQuery());
-        if(signed&&token!=null)c.setRequestProperty("Authorization","Bearer "+token);
-        if(signed&&token!=null&&signingKey!=null){String ts=String.valueOf(System.currentTimeMillis()/1000L),nonce=UUID.randomUUID().toString().replace("-","");String payload=method+"\n"+cleanPath+"\n"+ts+"\n"+nonce+"\n"+hex(sha256(data));c.setRequestProperty("X-Drayven-Time",ts);c.setRequestProperty("X-Drayven-Nonce",nonce);c.setRequestProperty("X-Drayven-Signature",hmac(payload,signingKey));}
-        if(data.length>0){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json; charset=utf-8");c.setFixedLengthStreamingMode(data.length);try(OutputStream out=c.getOutputStream()){out.write(data);}}
-        int code=c.getResponseCode();InputStream in=code>=400?c.getErrorStream():c.getInputStream();String text=read(in);JSONObject r=text.isEmpty()?new JSONObject():new JSONObject(text);if(code>=400||!r.optBoolean("ok",true))throw new IOException(friendly(r.optString("error","HTTP "+code)));return r;
+        String cleanPath=path;
+        if(signed&&token!=null)c.put("Authorization","Bearer "+token);
+        if(signed&&token!=null&&signingKey!=null){String ts=String.valueOf(System.currentTimeMillis()/1000L),nonce=UUID.randomUUID().toString().replace("-","");String payload=method+"\n"+cleanPath+"\n"+ts+"\n"+nonce+"\n"+hex(sha256(data));c.put("X-Drayven-Time",ts);c.put("X-Drayven-Nonce",nonce);c.put("X-Drayven-Signature",hmac(payload,signingKey));}
+        String text=new String(Wire.send(path,method,new String(data,StandardCharsets.UTF_8),c),StandardCharsets.UTF_8);
+        JSONObject r=new JSONObject(text);
+        if(!r.optBoolean("ok"))throw new IOException(friendly(r.optString("error","invalid_response")));
+        return r;
     }
     private static String hmac(String value,String keyB64)throws Exception{byte[]key=Base64.decode(keyB64,Base64.NO_WRAP|Base64.URL_SAFE);Mac m=Mac.getInstance("HmacSHA256");m.init(new SecretKeySpec(key,"HmacSHA256"));return hex(m.doFinal(value.getBytes(StandardCharsets.UTF_8)));}
     private static byte[]sha256(byte[]d)throws Exception{return MessageDigest.getInstance("SHA-256").digest(d);}

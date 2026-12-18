@@ -13,7 +13,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: '3.11'
-      - run: python -m pip install lupa==2.6
+      - run: python -m pip install lupa==2.6 cryptography
       - run: python scripts/test_content.py
       - name: Package and test standalone Windows server
         shell: pwsh
@@ -27,7 +27,7 @@ jobs:
           python scripts/test_content.py dist/DawnServer
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Windows-x64-10
+          name: Dawn-Windows-x64-11
           path: dist/DawnServer/
           if-no-files-found: error
   build:
@@ -54,22 +54,23 @@ jobs:
           sh -n server/install.sh
           sed "s|/opt/drayven/venv/bin/python3|/usr/bin/python3|" server/drayven.service > /tmp/drayven.service
           sudo systemd-analyze verify /tmp/drayven.service
-          python -m pip install pillow lupa==2.6
+          python -m pip install pillow lupa==2.6 cryptography
           python scripts/test_payment.py
           python scripts/test_content.py
           cp -r android/app/src/main/assets/dawn server/content
           cp engine/rules.lua server/content/
-          python server/server.py &
+          HOST=127.0.0.1 LOCAL_TEST=1 python server/server.py &
           sleep 1
           python scripts/test_lan.py
+          python scripts/test_wire.py server
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Android-10
+          name: Dawn-Android-11
           path: releases/Drayven.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Server-10
+          name: Dawn-Server-11
           path: |
             server/*.py
             server/catalog.json

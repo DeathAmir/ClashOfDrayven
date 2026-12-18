@@ -1,5 +1,6 @@
-"""Drayven Game API behind a local HTTPS reverse proxy."""
-import payments,combat
+"""Drayven Game API with encrypted HTTP game packets."""
+import payments,combat,wire,zlib
+from lupa.lua54 import LuaRuntime
 import shutil, threading, sys
 from collections import OrderedDict, deque
 import base64, hashlib, hmac, json, os, secrets, sqlite3, time, struct
@@ -8,6 +9,7 @@ from pathlib import Path
 from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(sys.executable if getattr(sys,'frozen',False) else __file__).resolve().parent
+KEY=wire.load(Path(os.getenv("STATE_DIRECTORY",ROOT)))
 CFG=payments.config(ROOT)
 CAT = json.loads((ROOT/'catalog.json').read_text(encoding='utf-8-sig'))
 BUILD = {v['id']:v for v in CAT['buildings']}
@@ -18,6 +20,10 @@ CONTENT=ROOT/'content'
 if not CONTENT.is_dir() and (ROOT.parent/'android/app/src/main/assets/dawn').is_dir():
     CONTENT=ROOT.parent/'android/app/src/main/assets/dawn'
 PACKS=Publisher(CONTENT,DB.parent/'pack_cache')
+def script():
+    digest=PACKS.refresh()['gameplay']['hash']
+    with PACKS.open_pack('gameplay',digest) as f:return zlib.decompress(f.read())
+
 def check(ok, error='invalid_request'):
     if not ok:
         raise ValueError(error)
@@ -36,7 +42,7 @@ def verify(secret,b):
 
 def starter():
     return dict(gold=7000,elixir=7000,gems=250,level=1,xp=0,points=1000,units={},tick=int(time.time()),
-                buildings=[dict(instanceId='starter-townhall',definitionId='townhall',x=9,y=9,level=1)])
+                buildings=[dict(instanceId='starter-barracks',definitionId='barracks',x=11,y=9,level=1),dict(instanceId='starter-townhall',definitionId='townhall',x=9,y=9,level=1)])
 
 def route(db,path,b,headers,method,url,raw):
     q=db.execute
@@ -80,6 +86,12 @@ def route(db,path,b,headers,method,url,raw):
         check(s[c]>=n,'not_enough_resources')
         s[c]-=n
     result={}
+    if path in ('shop','offers','shop/buy','army/train','state','battle/finish'):
+        code=script()
+        rules=LuaRuntime(unpack_returned_tuples=True).execute(code)
+    if path=='offers':
+        price,gold,elixir,maxUses=rules(14,'')
+        return dict(image='festival' if 'festival' in PACKS.entries else '',price=price,gold=gold,elixir=elixir,left=max(0,maxUses-s.get('offers',0)))
     if path=='shop':
         return dict(prices=CFG['prices_irr'] if CFG else {},gear=s.get('gear',False))
     if path=='payment/start':
@@ -89,7 +101,14 @@ def route(db,path,b,headers,method,url,raw):
     if path=='payment/check':
         check(method=='POST')
         return dict(verifyOrder=b['order'],owner=uid)
-    if path=='shop/buy' and b.get('sku')=='banner':
+    if path=='shop/buy' and b.get('sku')=='festival':
+        price,gold,elixir,maxUses=rules(14,'')
+        check(0<=price==b['price'] and s.get('offers',0)<maxUses)
+        spend('gems',price)
+        s['gold']+=gold
+        s['elixir']+=elixir
+        s['offers']=s.get('offers',0)+1
+    elif path=='shop/buy' and b.get('sku')=='banner':
         check(not s.get('gear'))
         spend('gems',40)
         s['gear']=True
@@ -98,6 +117,8 @@ def route(db,path,b,headers,method,url,raw):
         check(len(bs)<400 and len(new)==len(bs)+1 and new[:-1]==bs)
         v=new[-1]
         spec=BUILD[v['definitionId']]
+        hall=next(a['level'] for a in bs if a['definitionId']=='townhall')
+        check(sum(a['definitionId']==spec['id'] for a in bs)<rules(12,spec['id'],hall),'building_limit')
         check(isinstance(v['instanceId'],str) and 1<=len(v['instanceId'])<=64)
         check(v['level']==1 and all(type(v[k]) is int and 0<=v[k]<20 for k in ('x','y')))
         check(all(a['instanceId']!=v['instanceId'] and (a['x'],a['y'])!=(v['x'],v['y']) for a in bs))
@@ -135,7 +156,8 @@ def route(db,path,b,headers,method,url,raw):
         else:
             k,n=b['unitId'],b['count']
             check(type(n) is int and 1<=n<=20)
-            check(any(a['definitionId']=='barracks' for a in bs),'barracks_required')
+            level=max((a['level'] for a in bs if a['definitionId']=='barracks'),default=0)
+            check(k not in ('cyrus','shapur','nader') and level>=rules(13,k) and n<=rules(15,'',level),'barracks_level')
         spend(UNITS[k]['currency'],UNITS[k]['cost']*n)
         army[k]=army.get(k,0)+n
     elif path=='tutorial/complete':
@@ -146,23 +168,30 @@ def route(db,path,b,headers,method,url,raw):
             s["elixir"]+=3000
             s["gems"]+=25
     elif path=='battle/matchmake':
-        check(sum(army.values())>0)
+        heroes={}
+        if any(a['definitionId']=='hall' for a in bs):
+            heroes={k:1 for i,k in enumerate(('cyrus','shapur','nader')) if s.get('kings',0)&(1<<i)}
+        check(sum(army.values())>0 or heroes)
         enemy=q('select id,name,state from users where id=? and id!=?',(s.get('revenge',0),uid)).fetchone()
         revenge=bool(enemy)
         if not enemy:enemy=q('select id,name,state from users where id!=? order by random() limit 1',(uid,)).fetchone()
         check(enemy,'no_opponent')
-        base=json.loads(enemy['state'])['buildings']
+        opp=json.loads(enemy['state'])
+        base=opp['buildings']
+        guards=opp.get('kings',0) if any(v['definitionId']=='hall' for v in base) else 0
         mid=secrets.token_hex(16)
-        snapshot=dict(id=mid,base=base,army=army,level=s['level'],kings=s.get('kings',0),
+        snapshot=dict(id=mid,base=base,guards=guards,heroes=heroes,army={**army,**heroes},level=s['level'],kings=s.get('kings',0),
                       gear=s.get('gear',False),enemy=enemy['id'])
         q('update users set match=?,started=? where id=?',(json.dumps(snapshot),now,uid))
-        result=dict(matchId=mid,revenge=revenge,opponent=enemy['name'],skin=enemy['id']%3,
+        result=dict(matchId=mid,guards=guards,heroes=heroes,revenge=revenge,opponent=enemy['name'],skin=enemy['id']%3,
                     defender=dict(state=dict(buildings=base)))
     elif path=='battle/finish':
         check(method=='POST' and row['match'] and row['match'].startswith('{') and 0<=now-row['started']<=600)
         snapshot=json.loads(row['match'])
         check(snapshot['id']==b['matchId'] and set(b)=={'matchId','deploy'})
-        result=combat.play(ROOT,snapshot,b['deploy'],UNITS,army)
+        army.update(snapshot['heroes'])
+        result=combat.play(code,snapshot,b['deploy'],UNITS,army)
+        for k in snapshot['heroes']:army.pop(k,None)
         d,t=result['destruction'],result['stars']
         q('update users set match=null where id=?',(uid,))
         s['gold']+=result['gold']
@@ -268,6 +297,44 @@ class API(BaseHTTPRequestHandler):
             return True
 
 
+    def encrypted(self):
+        n=int(self.headers.get('Content-Length','0'))
+        check(400<n<=200000)
+        box,r=wire.unpack(KEY,self.rfile.read(n),DB)
+        url=r['path']
+        path=urlsplit(url).path
+        if path in ('/api/v1/login','/api/v1/register') and not self.allowed(path):
+            raise ValueError('rate_limit')
+        if path.startswith('/content/v2/pack/'):
+            name,digest=path[len('/content/v2/pack/'):].split('/')
+            with PACKS.open_pack(name,digest) as f:data=f.read()
+        else:
+            try:
+                if path=='/health':result={}
+                elif path=='/content/v2/manifest':result=dict(format=2,files=PACKS.refresh())
+                else:
+                    check(path.startswith('/api/v1/') and len(path)<100)
+                    raw=r['body'].encode()
+                    body=json.loads(raw or b'{}')
+                    check(isinstance(body,dict))
+                    with sqlite3.connect(DB) as db:
+                        db.row_factory=sqlite3.Row
+                        db.execute('begin immediate')
+                        result=route(db,path[8:],body,r['headers'],r['method'],url,raw)
+                    if 'checkout' in result:result=payments.checkout(DB,CFG,result['checkout'])
+                    if 'verifyOrder' in result:result=payments.verify(DB,CFG,result['verifyOrder'],None,result['owner'])
+                result['ok']=True
+            except sqlite3.IntegrityError:result=dict(ok=False,error='username_or_email_exists')
+            except (ValueError,TypeError,KeyError,AttributeError,StopIteration,OverflowError,sqlite3.Error,RecursionError) as e:
+                result=dict(ok=False,error=str(e) if type(e)==ValueError else 'invalid_request')
+            data=json.dumps(result).encode()
+        response=wire.reply(box,data)
+        self.send_response(200)
+        self.send_header('Content-Type','application/octet-stream')
+        self.send_header('Content-Length',str(len(response)))
+        self.end_headers()
+        self.wfile.write(response)
+
     def handle_api(self):
         code=200
         try:
@@ -279,6 +346,17 @@ class API(BaseHTTPRequestHandler):
                 self.end_headers()
                 self.wfile.write(b'{"ok":false,"error":"rate_limit"}')
                 return
+            if path=='/public-key':
+                data=wire.public(KEY)
+                self.send_response(200)
+                self.send_header('Content-Type','application/octet-stream')
+                self.send_header('Content-Length',str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
+            if path=='/wire':return self.encrypted()
+            if path not in ('/payment/return','/health') and not (self.client_address[0]=='127.0.0.1' and os.getenv('LOCAL_TEST')=='1'):
+                raise ValueError('encrypted_transport_required')
             if path.startswith('/content/v2/pack/'):
                 name,digest=path[len('/content/v2/pack/'):].split('/')
                 with PACKS.open_pack(name,digest) as stream:
@@ -348,4 +426,5 @@ if __name__=='__main__':
         create table if not exists clans(tag text primary key,name text);
         ''')
     print('HTTP :8456 | game packs:',len(PACKS.refresh()),flush=True)
-    GameServer((os.getenv('HOST','127.0.0.1'),8456),API).serve_forever()
+    print("Pairing code:",hashlib.sha256(wire.public(KEY)).hexdigest()[:20].upper(),flush=True)
+    GameServer((os.getenv('HOST','0.0.0.0'),8456),API).serve_forever()

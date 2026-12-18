@@ -44,3 +44,12 @@ for i,f in enumerate([293.66,440,587.33,698.46,880]):
 emit('intro',intro*np.minimum(1,(1.7-t)*6))
 t=time(.48)
 emit('s_impact',(wave(90+120*np.exp(-18*t),t)+.38*rng.normal(size=len(t)))*np.exp(-12*t))
+# Rubble impacts and falling brass, with short echo tails.
+t=time(1.35)
+stone=wave(45,t)*np.exp(-3*t)+rng.normal(size=len(t))*.29*np.exp(-4*t)
+for delay in (.06,.17,.27,.39,.61,.8,.93):
+    u=np.maximum(0,t-delay)
+    stone+=(wave(rng.uniform(68,160),u)+.35*rng.normal(size=len(t)))*(u>0)*np.exp(-19*u)
+emit('s_collapse',stone)
+t=time(.92)
+emit('s_death',(wave(275-92*t,t)+.34*wave(412-138*t,t)+.12*rng.normal(size=len(t)))*np.minimum(1,t*45)*np.exp(-5*t))

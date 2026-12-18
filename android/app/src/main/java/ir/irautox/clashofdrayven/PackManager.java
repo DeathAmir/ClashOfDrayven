@@ -4,7 +4,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.*;
 import android.util.Log;
-import org.json.JSONObject;
+import org.json.*;
 import java.io.*;
 import java.net.*;
 import java.security.MessageDigest;
@@ -33,7 +33,7 @@ final class PackManager {
         }
     }
     interface Progress { void update(int percent,String stage); }
-    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages","kings","fx","barracks","hud","town","military","defenses","loot","magic","market","rules"};
+    private static final String[] NAMES={"loading","title","panels","icons","city","valley","army","heroes","mages","kings","fx","barracks","hud","town","military","defenses","loot","magic","market","guide","invaders","frames","gameplay","rules"};
     private static final List<String> ICONS=Arrays.asList("attack","shop","army","clan","profile","builder","chat","star","gold","elixir","gem","settings","eagle","scroll","fire","shield");
     private static final List<String> CITY=Arrays.asList("townhall","goldmine","elixircollector","goldstorage","elixirstorage","barracks","armycamp","cannon","archertower","mortar","airdefense","wall","clancastle","pine","rocks","fountain");
     private static final List<String> TROOPS=Arrays.asList("vanguard","ranger","rogue","breaker","brute","mage","guardian","mist","healer","stormcaller");
@@ -43,7 +43,7 @@ final class PackManager {
     private final File cache;
     private final SharedPreferences index;
     private final Typeface typeface;
-    private final String base=NativeBridge.serverBase();
+    private final String base=NativeBridge.serverBase()+"#"+Wire.pinned;
 
     private PackManager(Context context){
         app=context.getApplicationContext();
@@ -51,7 +51,7 @@ final class PackManager {
         cache=new File(app.getFilesDir(),"dawn-v2");
         index=app.getSharedPreferences("dawn-v2",0);
         if(base.equals(index.getString("host",""))){
-            for(String name:NAMES){
+            for(String name:index.getAll().keySet()){
                 String hash=index.getString(name,"");
                 if(hash.matches("[0-9a-f]{64}"))active.put(name,hash);
             }
@@ -74,6 +74,10 @@ final class PackManager {
                 }
             }
         }catch(Exception e){Log.w("Dawn","Default rules",e);}
+        String script=pm.active.get("gameplay");
+        if(script!=null)try(InputStream in=new InflaterInputStream(new FileInputStream(pm.file(script)))){
+            NativeBridge.scripts(readBytes(in,65536),true);
+        }catch(IOException ignored){}
         pm.image("valley");
         pm.image("icons");
         return pm;
@@ -88,30 +92,11 @@ final class PackManager {
         return out.toString();
     }
 
-    private HttpURLConnection connect(String path)throws IOException{
-        HttpURLConnection conn=(HttpURLConnection)new URL(base+"/content/v2/"+path).openConnection();
-        conn.setInstanceFollowRedirects(false);
-        conn.setUseCaches(false);
-        conn.setConnectTimeout(3500);
-        conn.setReadTimeout(12000);
-        if(conn.getResponseCode()!=200){conn.disconnect();throw new IOException("Pack unavailable");}
-        return conn;
-    }
-
     private JSONObject manifest()throws Exception{
-        HttpURLConnection conn=connect("manifest");
-        try(InputStream in=conn.getInputStream();ByteArrayOutputStream data=new ByteArrayOutputStream()){
-            byte[] buf=new byte[4096];
-            for(int n;(n=in.read(buf))!=-1;){
-                if(data.size()+n>16384)throw new IOException("Manifest too large");
-                data.write(buf,0,n);
-            }
-            JSONObject root=new JSONObject(data.toString("UTF-8"));
-            if(root.getInt("format")!=2)throw new IOException("Incompatible artwork");
-            return root.getJSONObject("files");
-        }finally{conn.disconnect();}
+        JSONObject root=new JSONObject(new String(Wire.send("/content/v2/manifest","GET","",new JSONObject()),"UTF-8"));
+        if(root.getInt("format")!=2)throw new IOException("Incompatible artwork");
+        return root.getJSONObject("files");
     }
-
     private File file(String digest){return new File(cache,digest+".bin");}
 
     private static byte[] readBytes(InputStream in,int max)throws IOException{
@@ -130,6 +115,12 @@ final class PackManager {
     }
     private boolean valid(String name,File f,String digest,int bytes)throws Exception{
         if(!f.isFile())return false;
+        if(name.equals("gameplay")){
+            try(InputStream in=new InflaterInputStream(new FileInputStream(f))){
+                byte[] src=readBytes(in,65536);
+                return NativeBridge.scripts(src,false)&&hash(new ByteArrayInputStream(src)).equals(digest);
+            }
+        }
         if(name.equals("rules")){
             if(!loadRules(f,false))return false;
             try(InputStream in=new InflaterInputStream(new FileInputStream(f))){return hash(in).equals(digest);}
@@ -145,15 +136,14 @@ final class PackManager {
 
     private void download(String name,String digest,int size,Progress progress,int pos)throws Exception{
         File part=File.createTempFile("pack-",".part",cache);
-        HttpURLConnection conn=null;
         try{
-            conn=connect("pack/"+name+"/"+digest);
-            boolean lua=name.equals("rules");
-            if(conn.getContentLength()<1||conn.getContentLength()>size+8192)throw new IOException("Zlib length");
-            try(InputStream raw=new BufferedInputStream(conn.getInputStream());
+            byte[] content=Wire.send("/content/v2/pack/"+name+"/"+digest,"GET","",new JSONObject());
+            boolean lua=name.equals("rules")||name.equals("gameplay");
+            if(content.length>size+8192)throw new IOException("Zlib length");
+            try(InputStream raw=new ByteArrayInputStream(content);
                 InputStream in=lua?raw:new InflaterInputStream(raw);
                 FileOutputStream out=new FileOutputStream(part)){
-                out.write(readBytes(in,lua?4096:size));
+                out.write(readBytes(in,lua?70000:size));
                 out.getFD().sync();
             }
             if(!valid(name,part,digest,size))throw new IOException("Invalid "+name);
@@ -163,7 +153,7 @@ final class PackManager {
                 probe.recycle();
             }
             if(!part.renameTo(file(digest)))throw new IOException("Cannot install");
-        }finally{if(conn!=null)conn.disconnect();part.delete();}
+        }finally{part.delete();}
     }
 
     private void refresh(Progress progress)throws Exception{
@@ -172,15 +162,18 @@ final class PackManager {
         if(!cache.isDirectory()&&!cache.mkdirs())throw new IOException("Cache");
         Map<String,String> next=new HashMap<>();
         int count=0;
-        for(int i=0;i<NAMES.length;i++){
-            String name=NAMES[i];
+        JSONArray keys=remote.names();
+        if(keys==null||keys.length()>128)throw new IOException("Manifest");
+        for(int i=0;i<keys.length();i++){
+            String name=keys.getString(i);
+            if(!name.matches("[a-z][a-z0-9_]{0,39}"))throw new IOException("Pack name");
             if(!remote.has(name))continue;
             JSONObject spec=remote.getJSONObject(name);
             String digest=spec.getString("hash");
             int size=spec.getInt("bytes");
             if(!digest.matches("[0-9a-f]{64}")||size<32||size>8388608)throw new IOException("Bad metadata");
             progress.update(10+i*75/NAMES.length,"بررسی بسته "+(i+1)+" از "+NAMES.length);
-            try(InputStream local=new InflaterInputStream(atlas(app,name))){
+            if(Arrays.asList(NAMES).contains(name))try(InputStream local=new InflaterInputStream(atlas(app,name))){
                 if(digest.equals(hash(local)))continue;
             }
             if(!valid(name,file(digest),digest,size)){
@@ -259,7 +252,12 @@ final class PackManager {
     }
     Bitmap panel(int index){return cell("panels",index,2,false);}
     Bitmap ui(String id){return cell("icons",ICONS.indexOf(id),4,false);}
+    Bitmap champion(int i,boolean left){return cell("champions",3*i+(int)(android.os.SystemClock.uptimeMillis()/175%3),3,left);}
+    Bitmap offerImage(String name){return "festival".equals(name)&&active.containsKey(name)?image(name):invader(3);}
+    Bitmap invader(int i){return cell("invaders",i,2,false);}
+    Bitmap frameArt(int i){return cell("frames",i,2,false);}
     Bitmap building(String id){
+        if("hall".equals(id))return invader(2);
         int i=CITY.indexOf(id);
         if(i<0||i==11||i>12)return cell("city",i,4,false);
         return cell(i<4?"town":i<8?"military":"defenses",i==12?3:i%4,2,false);
@@ -269,6 +267,8 @@ final class PackManager {
     Bitmap unit(String id){return frame(id,false,0);}
     Bitmap unitFrame(String id,char dir){return frame(id,dir=='l',(int)(android.os.SystemClock.uptimeMillis()/150%8));}
     private Bitmap frame(String id,boolean flip,int tick){
+        int hero=Arrays.asList("cyrus","shapur","nader").indexOf(id);
+        if(hero>=0)return king(hero);
         int i=TROOPS.indexOf(id);
         if(i<0)return null;
         if(i>=8)return cell("mages",(i-8)*8+tick,4,flip);

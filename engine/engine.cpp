@@ -112,13 +112,15 @@ static void step(float* units,int n,float* buildings,int m,float dt,int kings){
         if(b[8]>=0){b[7]=b[6];b[5]*=rules.defense*(kings&2?.88f:1.f);}
     }
 }
+static lua_State* state=nullptr;
+static void budget(lua_State* L,lua_Debug*){luaL_error(L,"instruction limit");}
 static bool evaluate(int op,const char* id,const int* args,double* values){
-    static lua_State* state=nullptr;
+
     if(!state){
         const unsigned char code[]={
 #include "gameplay.inc"
         };
-        unsigned char text[8192];
+        unsigned char text[65536];
         uLongf len=sizeof(text);
         if(uncompress(text,&len,code,sizeof(code))!=Z_OK)return false;
         lua_State* fresh=luaL_newstate();
@@ -139,6 +141,23 @@ static bool evaluate(int op,const char* id,const int* args,double* values){
 }
 #ifndef DAWN_TEST
 #define JNI(name) Java_ir_irautox_clashofdrayven_NativeBridge_##name
+extern "C" JNIEXPORT jstring JNICALL JNI(serverBase)(JNIEnv* env,jclass){
+    return env->NewStringUTF("http://irautox.ir:8456");
+}
+extern "C" JNIEXPORT jboolean JNICALL JNI(scripts)(JNIEnv* e,jclass,jbyteArray source,jboolean commit){
+    int n=e->GetArrayLength(source);
+    if(n<30||n>65536)return false;
+    lua_State* fresh=luaL_newstate();
+    if(!fresh)return false;
+    lua_sethook(fresh,budget,LUA_MASKCOUNT,50000);
+    jbyte* bytes=e->GetByteArrayElements(source,nullptr);
+    if(!bytes){lua_close(fresh);return false;}
+    int failed=luaL_loadbufferx(fresh,(char*)bytes,n,"rules","t");
+    e->ReleaseByteArrayElements(source,bytes,JNI_ABORT);
+    if(failed||lua_pcall(fresh,0,1,0)||!lua_isfunction(fresh,1)){lua_close(fresh);return false;}
+    if(commit){if(state)lua_close(state);state=fresh;}else lua_close(fresh);
+    return true;
+}
 // The Java bridge serializes all access to the gameplay VM.
 extern "C" JNIEXPORT jdoubleArray JNICALL JNI(callLua)(JNIEnv* env,jclass,jint op,jstring id,jint a,jint b,jint c,jint d){
     const char* key=env->GetStringUTFChars(id,nullptr);

@@ -5,8 +5,8 @@ test "$(id -u)" = 0 || { echo "Run sudo sh install.sh"; exit 1; }
 /usr/bin/python3 -c 'import sys,sqlite3; assert sys.version_info >= (3,10)'
 install -d -m 755 /opt/drayven
 python3 -m venv /opt/drayven/venv
-/opt/drayven/venv/bin/pip install lupa==2.6
-install -m 644 combat.py payments.py gameplay.lua payments.example.json server.py content_packs.py catalog.json /opt/drayven/
+/opt/drayven/venv/bin/pip install lupa==2.6 cryptography
+install -m 644 wire.py combat.py payments.py gameplay.lua payments.example.json server.py content_packs.py catalog.json /opt/drayven/
 install -d -m 755 /opt/drayven/content
 install -m 644 content/*.webp content/rules.lua /opt/drayven/content/
 install -m 644 drayven.service /etc/systemd/system/

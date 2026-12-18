@@ -10,6 +10,7 @@ final class GameView extends View {
     interface Listener{
         void shop();
         void army();
+        void hall();
         void attack();
         void clan();
         void profile();
@@ -47,7 +48,7 @@ final class GameView extends View {
     private float tileH=36f;
     private float originX;
     private float originY;
-    private float zoom=1.22f;
+    private float zoom=2.06f;
     private float panX=0f;
     private float panY=0f;
 
@@ -111,7 +112,7 @@ final class GameView extends View {
                         zoom=Math.max(
                             1f,
                             Math.min(
-                                2.8f,
+                                3.5f,
                                 zoom*d.getScaleFactor()
                             )
                         );
@@ -267,6 +268,8 @@ final class GameView extends View {
         }
         drawWallLinks(c);
         drawBuildings(c);
+        patrol(c);
+        if(raid!=null)drawRaid(c);
 
         c.restore();
 
@@ -297,7 +300,7 @@ final class GameView extends View {
         )
             drawToast(c,w,h);
 
-        postInvalidateDelayed(500);
+        if(raid!=null||model.kings>0)postInvalidateDelayed(33);else postInvalidateDelayed(500);
     }
 
     private void drawWorldBackground(
@@ -479,6 +482,50 @@ final class GameView extends View {
         };
     }
 
+    private Runnable raid;
+    private long invasionStart;
+    private int strikes;
+    void invade(Runnable after){
+        raid=after;strikes=0;invasionStart=android.os.SystemClock.uptimeMillis();invalidate();
+    }
+    private void drawRaid(Canvas c){
+        float t=(android.os.SystemClock.uptimeMillis()-invasionStart)/1000f;
+        PointF target=tile(9,9);
+        for(int i=0;i<5;i++){
+            float local=t-i*.22f;
+            float dx=Math.max(0,1-local/2.5f)*tileW*7;
+            float x=target.x-dx-tileW*(.55f+i%2*.42f);
+            float y=target.y+(i-2)*tileH*.54f;
+            int swing=dx==0&&Math.sin(local*10)>0?1:0;
+            drawBitmapBottom(c,packs.invader(swing),x+swing*5,y+3*(float)Math.abs(Math.sin(local*9)),tileW*.83f);
+        }
+        if(t>2.6f){
+            int n=Math.min(5,(int)((t-2.6f)*2)+1);
+            if(n!=strikes){
+                strikes=n;((MainActivity)getContext()).sounds.hit(n==5?"collapse":"impact");
+            }
+            float x=target.x,y=target.y-tileW;
+            p.setColor(0xff261321);c.drawRect(x-25,y,x+25,y+5,p);
+            p.setColor(0xffff6232);c.drawRect(x-25,y,x-25+50*(1-.16f*n),y+5,p);
+            drawBitmapBottom(c,packs.spell(3,(int)(t*8)%4),x-6,target.y,tileW);
+        }
+        if(t>5.6f){
+            Runnable done=raid;raid=null;
+            model.gold=Math.max(0,model.gold-200);
+            post(done);
+        }
+    }
+    private void patrol(Canvas c){
+        if(model.kings==0)return;
+        for(GameModel.Building b:model.buildings)if("hall".equals(b.id)){
+            PointF center=tile(b.x,b.y);
+            for(int i=0;i<3;i++)if((model.kings&(1<<i))!=0){
+                double a=android.os.SystemClock.uptimeMillis()*.0006+i*2.094;
+                drawBitmapBottom(c,packs.champion(i,Math.sin(a)>0),
+                    center.x+tileW*.83f*(float)Math.cos(a),center.y+tileH*.83f*(float)Math.sin(a),tileW*.71f);
+            }
+        }
+    }
     private void drawBuildings(Canvas c){
         ArrayList<GameModel.Building> bs=
             new ArrayList<>(model.buildings);
@@ -744,68 +791,22 @@ final class GameView extends View {
         );
     }
 
-    private void drawResources(
-        Canvas c,
-        int w
-    ){
-        float width=
-            Math.min(
-                172,
-                w*.145f
-            );
-
-        float gap=8;
-        float total=
-            width*3+
-            gap*2;
-
-        float start=
-            w-total-18;
-
-        resource(
-            c,
-            start,
-            "gold",
-            model.gold,
-            0xffffc641,
-            width
-        );
-
-        resource(
-            c,
-            start+width+gap,
-            "elixir",
-            model.elixir,
-            0xffdc50d5,
-            width
-        );
-
-        resource(
-            c,
-            start+(width+gap)*2,
-            "gem",
-            model.gems,
-            0xff35dfa0,
-            width
-        );
+    private void drawResources(Canvas c,int w){
+        float width=Math.min(186,w*.175f),height=width*.32f,x=w-width-16;
+        int[] values={model.gold,model.elixir,model.gems};
+        int[] colors={0xffffc23d,0xffd36eff,0xff43edbb};
+        for(int i=0;i<3;i++){
+            float y=12+i*(height+3);
+            p.setColor(Color.WHITE);
+            c.drawBitmap(packs.hud(i),null,new RectF(x,y,x+width,y+height),p);
+            float left=x+width*.29f,right=x+width*.91f,top=y+height*.72f;
+            p.setColor(0xff14212c);c.drawRoundRect(left,top,right,top+5,3,3,p);
+            float fraction=Math.min(1,values[i]/(i==2?500f:10000f*model.townHallLevel));
+            p.setShader(new LinearGradient(left,top,right,top,colors[i],Color.WHITE,Shader.TileMode.CLAMP));
+            c.drawRoundRect(left,top,left+(right-left)*fraction,top+5,3,3,p);p.setShader(null);
+            text(c,formatNumber(values[i]),x+width*.59f,y+height*.57f,width*.103f,Color.WHITE,Paint.Align.CENTER);
+        }
     }
-
-    private void resource(
-        Canvas c,
-        float x,
-        String key,
-        int value,
-        int color,
-        float width
-    ){
-        float height=width*.32f;
-        int row=key.equals("gold")?0:key.equals("elixir")?1:2;
-        p.setColor(Color.WHITE);
-        c.drawBitmap(packs.hud(row),null,new RectF(x,14,x+width,14+height),p);
-        text(c,formatNumber(value),x+width*.59f,14+height*.61f,width*.103f,
-             Color.WHITE,Paint.Align.CENTER);
-    }
-
     private String formatNumber(int n){
         if(n>=1000000)
             return String.format(
@@ -1086,7 +1087,9 @@ final class GameView extends View {
                 selectedBuilding.level
             );
 
-        if("barracks".equals(selectedBuilding.id)){
+        if("hall".equals(selectedBuilding.id)){
+            text(c,"تالار شاهان ◀",left+18,selectedRect.top+59,15,0xffffda72,Paint.Align.LEFT);
+        }else if("barracks".equals(selectedBuilding.id)){
             text(c,"ورود به سربازخانه ◀",left+18,selectedRect.top+59,15,0xffffda72,Paint.Align.LEFT);
         }else if(cost<0){
             text(
@@ -1168,7 +1171,7 @@ final class GameView extends View {
     }
 
     @Override
-    public boolean onTouchEvent(MotionEvent e){
+    public boolean onTouchEvent(MotionEvent e){if(raid!=null)return true;
         scaleDetector.onTouchEvent(e);
         gestureDetector.onTouchEvent(e);
         return true;
@@ -1220,6 +1223,9 @@ final class GameView extends View {
             selectedBuilding!=null&&
             selectedRect.contains(x,y)
         ){
+            if("hall".equals(selectedBuilding.id)&&x<=selectedRect.right-145){
+                selectedBuilding=null;listener.hall();return true;
+            }
             if("barracks".equals(selectedBuilding.id)&&x<=selectedRect.right-145){
                 selectedBuilding=null;listener.army();return true;
             }
