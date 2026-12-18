@@ -61,7 +61,11 @@ jobs:
           cp -r android/app/src/main/assets/dawn server/content
           cp engine/rules.lua server/content/
           HOST=127.0.0.1 LOCAL_TEST=1 python server/server.py &
-          sleep 1
+          for try in {1..45}; do
+            if curl -sf http://127.0.0.1:8456/health >/dev/null; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:8456/health
           python scripts/test_lan.py
           python scripts/test_wire.py server
       - uses: actions/upload-artifact@v4
@@ -99,8 +103,8 @@ jobs:
           sudo setfacl -m u:"$USER":rw /dev/kvm
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
           python3 -m pip install pillow
-          sdkmanager 'emulator' 'platform-tools' 'system-images;android-32;google_apis;x86_64'
-          bash scripts/emulator-smoke.sh
+          timeout 160 sdkmanager 'emulator' 'platform-tools' 'system-images;android-32;google_apis;x86_64'
+          timeout 260 bash -x scripts/emulator-smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()
         with:

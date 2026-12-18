@@ -3,9 +3,9 @@ set -eu
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 mkdir -p captures
 echo 'no' | avdmanager create avd --force -n dawn12 -k 'system-images;android-32;google_apis;x86_64' -d pixel_4
-emulator @dawn12 -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -memory 2048 >captures/boot.log 2>&1 &
+emulator @dawn12 -no-metrics -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -memory 2048 >captures/boot.log 2>&1 &
 emu=$!
-trap 'adb logcat -d -b crash > captures/crash.log; kill "$emu" || true' EXIT
+trap 'timeout 6 adb logcat -d -b crash > captures/crash.log || true; tail -30 captures/boot.log; tail -30 captures/crash.log; kill "$emu" ' EXIT
 timeout 150 adb wait-for-device
 for i in $(seq 1 90); do
     if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
@@ -28,10 +28,10 @@ for line in base64.encodebytes(preview.getvalue()).decode().splitlines():
 PYIMG
     adb shell pidof ir.irautox.clashofdrayven
 }
-sleep 7
+sleep 14
 capture start
-for i in $(seq 1 16);do
-    adb shell uiautomator dump /sdcard/screen.xml >/dev/null 2>&1 || true
+for i in $(seq 1 4);do
+    timeout 15 adb shell uiautomator dump /sdcard/screen.xml >/dev/null 2>&1 || true
     adb exec-out cat /sdcard/screen.xml >screen.xml
     if grep -q 'آرتمیس' screen.xml; then break; fi
     sleep 2
@@ -39,7 +39,7 @@ done
 capture tutorial
 grep -q 'آرتمیس' screen.xml
 for i in 1 2 3 4; do
-    adb shell uiautomator dump /sdcard/screen.xml >/dev/null
+    timeout 15 adb shell uiautomator dump /sdcard/screen.xml >/dev/null
     adb exec-out cat /sdcard/screen.xml >screen.xml
     coords=$(python3 - <<'PY'
 import re,xml.etree.ElementTree as ET
