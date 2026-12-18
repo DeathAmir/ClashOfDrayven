@@ -97,7 +97,9 @@ jobs:
       - name: Run APK on Android 12L
         run: |
           sudo setfacl -m u:"$USER":rw /dev/kvm
-          sdkmanager 'emulator' 'platform-tools' 'system-images;android-32;default;x86_64'
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          python3 -m pip install pillow
+          sdkmanager 'emulator' 'platform-tools' 'system-images;android-32;google_apis;x86_64'
           bash scripts/emulator-smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()

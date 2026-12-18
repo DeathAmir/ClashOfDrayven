@@ -2,7 +2,7 @@
 set -eu
 export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
 mkdir -p captures
-echo 'no' | avdmanager create avd --force -n dawn12 -k 'system-images;android-32;default;x86_64' -d pixel_4
+echo 'no' | avdmanager create avd --force -n dawn12 -k 'system-images;android-32;google_apis;x86_64' -d pixel_4
 emulator @dawn12 -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -memory 2048 >captures/boot.log 2>&1 &
 emu=$!
 trap 'adb logcat -d -b crash > captures/crash.log; kill "$emu" || true' EXIT
@@ -16,6 +16,16 @@ adb install releases/Drayven.apk
 adb shell am start -W -n ir.irautox.clashofdrayven/.MainActivity
 capture(){
     adb exec-out screencap -p > "captures/$1.png"
+    python3 - "$1" <<'PYIMG'
+import sys,io,base64
+from PIL import Image
+photo=Image.open('captures/'+sys.argv[1]+'.png').convert('RGB')
+photo.thumbnail((680,380))
+preview=io.BytesIO()
+photo.save(preview,format="JPEG",quality=75)
+for line in base64.encodebytes(preview.getvalue()).decode().splitlines():
+    print('Preview-'+sys.argv[1]+' '+line)
+PYIMG
     adb shell pidof ir.irautox.clashofdrayven
 }
 sleep 7
