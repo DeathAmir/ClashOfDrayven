@@ -43,7 +43,7 @@ final class PackManager {
     private final File cache;
     private final SharedPreferences index;
     private final Typeface typeface;
-    private final String base=NativeBridge.serverBase()+"#"+Wire.pinned;
+    private final String base=NativeBridge.serverBase()+"#12#"+NativeBridge.fingerprint();
 
     private PackManager(Context context){
         app=context.getApplicationContext();
@@ -94,7 +94,7 @@ final class PackManager {
 
     private JSONObject manifest()throws Exception{
         JSONObject root=new JSONObject(new String(Wire.send("/content/v2/manifest","GET","",new JSONObject()),"UTF-8"));
-        if(root.getInt("format")!=2)throw new IOException("Incompatible artwork");
+        if(root.optInt("engine")!=12||root.getInt("format")!=2)throw new IOException("Incompatible artwork");
         return root.getJSONObject("files");
     }
     private File file(String digest){return new File(cache,digest+".bin");}
@@ -256,7 +256,13 @@ final class PackManager {
     Bitmap offerImage(String name){return "festival".equals(name)&&active.containsKey(name)?image(name):invader(3);}
     Bitmap invader(int i){return cell("invaders",i,2,false);}
     Bitmap frameArt(int i){return cell("frames",i,2,false);}
+    Bitmap fortress(String id){
+        int i=Arrays.asList("townhall","cannon","archertower","wall").indexOf(id);
+        return i<0?building(id):cell("forts",i,2,false);
+    }
     Bitmap building(String id){
+        if("wall".equals(id))return cell("forts",3,2,false);
+        if(id.startsWith("flag"))return cell("flags",id.charAt(4)-48,2,false);
         if("hall".equals(id))return invader(2);
         int i=CITY.indexOf(id);
         if(i<0||i==11||i>12)return cell("city",i,4,false);

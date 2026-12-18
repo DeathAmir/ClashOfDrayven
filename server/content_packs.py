@@ -7,7 +7,7 @@ import re
 import zlib
 from pathlib import Path
 
-NAMES = ('city','army','heroes','mages','panels','title','icons','valley','loading','kings','fx','barracks','hud','town','military','defenses','loot','magic','market','guide','frames','invaders','champions','rules','gameplay')
+NAMES = ('city','army','heroes','mages','panels','title','icons','valley','loading','kings','fx','barracks','hud','town','military','defenses','loot','magic','market','guide','frames','invaders','champions','war','forts','flags','rules','gameplay')
 LIMIT = 8*1024*1024
 
 def program(root,source):

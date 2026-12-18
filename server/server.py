@@ -42,7 +42,7 @@ def verify(secret,b):
 
 def starter():
     return dict(gold=7000,elixir=7000,gems=250,level=1,xp=0,points=1000,units={},tick=int(time.time()),
-                buildings=[dict(instanceId='starter-barracks',definitionId='barracks',x=11,y=9,level=1),dict(instanceId='starter-townhall',definitionId='townhall',x=9,y=9,level=1)])
+                buildings=[dict(instanceId='starter-cannon',definitionId='cannon',x=8,y=10,level=1),dict(instanceId='starter-barracks',definitionId='barracks',x=11,y=9,level=1),dict(instanceId='starter-townhall',definitionId='townhall',x=9,y=9,level=1)])
 
 def route(db,path,b,headers,method,url,raw):
     q=db.execute
@@ -77,16 +77,34 @@ def route(db,path,b,headers,method,url,raw):
     s=json.loads(row['state'])
     bs=s['buildings']
     army=s['units']
+    jobs=s.setdefault('jobs',{})
+    builders=s.setdefault('builders',1)
+    ranks=s.setdefault('ranks',{})
+    def complete(key):
+        target=next(a for a in bs if a['instanceId']==key)
+        target['level']+=1
+        del jobs[key]
+        s['xp']+=12+3*target['level']
+    for key,finish in list(jobs.items()):
+        if finish<=now:complete(key)
+    def queue(v):
+        key=v['instanceId']
+        check(key not in jobs,'busy')
+        seconds=rules(22,v['definitionId'],v['level']+1)
+        if seconds:
+            check(len(jobs)<builders,'no_builder')
+            jobs[key]=now+seconds
+        else:v['level']+=1
     ticks=int((now-s['tick'])/1.8)
     s['tick']+=ticks*1.8
     for v in bs:
         c={'goldmine':'gold','elixircollector':'elixir'}.get(v['definitionId'])
-        if c:s[c]=max(s[c],min(9999999,s[c]+min(16000,ticks)*(2+2*v["level"])))
+        if c and v["level"]:s[c]=max(s[c],min(9999999,s[c]+min(16000,ticks)*(2+2*v["level"])))
     def spend(c,n):
         check(s[c]>=n,'not_enough_resources')
         s[c]-=n
     result={}
-    if path in ('shop','offers','shop/buy','army/train','state','battle/finish'):
+    if path in ('shop','offers','shop/buy','army/train','state','battle/finish','battle/matchmake','builders/buy','builders/skip','heroes/upgrade','buildings/upgrade'):
         code=script()
         rules=LuaRuntime(unpack_returned_tuples=True).execute(code)
     if path=='offers':
@@ -101,7 +119,28 @@ def route(db,path,b,headers,method,url,raw):
     if path=='payment/check':
         check(method=='POST')
         return dict(verifyOrder=b['order'],owner=uid)
-    if path=='shop/buy' and b.get('sku')=='festival':
+    if path=='builders/buy':
+        price=rules(23,'',builders)
+        check(price>0 and b['price']==price)
+        spend('gems',price)
+        s['builders']+=1
+    elif path=='builders/skip':
+        key=b['instanceId']
+        check(key in jobs)
+        price=rules(24,'',jobs[key]-now)
+        check(0<=price<=b['price'])
+        spend('gems',price)
+        complete(key)
+    elif path=='heroes/upgrade':
+        hero=b['hero']
+        check(any(a['definitionId']=='hall' and a['level'] for a in bs))
+        check(s.get('kings',0)&(1<<('cyrus','shapur','nader').index(hero)))
+        rank=ranks.get(hero,1)
+        cost=rules(25,hero,rank)
+        check(cost>0 and b['price']==cost)
+        spend('gold',cost)
+        ranks[hero]=rank+1
+    elif path=='shop/buy' and b.get('sku')=='festival':
         price,gold,elixir,maxUses=rules(14,'')
         check(0<=price==b['price'] and s.get('offers',0)<maxUses)
         spend('gems',price)
@@ -114,7 +153,7 @@ def route(db,path,b,headers,method,url,raw):
         s['gear']=True
     elif path=='state' and method=='PUT':
         new=b['state']['buildings']
-        check(len(bs)<400 and len(new)==len(bs)+1 and new[:-1]==bs)
+        check(len(bs)<400 and len(new)==len(bs)+1)
         v=new[-1]
         spec=BUILD[v['definitionId']]
         hall=next(a['level'] for a in bs if a['definitionId']=='townhall')
@@ -123,7 +162,10 @@ def route(db,path,b,headers,method,url,raw):
         check(v['level']==1 and all(type(v[k]) is int and 0<=v[k]<20 for k in ('x','y')))
         check(all(a['instanceId']!=v['instanceId'] and (a['x'],a['y'])!=(v['x'],v['y']) for a in bs))
         spend(spec['currency'],spec['cost'])
-        bs.append({k:v[k] for k in bs[0]})
+        item={k:v[k] for k in bs[0]}
+        item['level']=0
+        queue(item)
+        bs.append(item)
     elif path=='buildings/move':
         v=next(a for a in bs if a['instanceId']==b['instanceId'])
         check(all(type(b[k]) is int and 0<=b[k]<20 for k in ('x','y')))
@@ -133,9 +175,9 @@ def route(db,path,b,headers,method,url,raw):
         v=next(a for a in bs if a['instanceId']==b['instanceId'])
         spec=BUILD.get(v['definitionId'],dict(max=12,cost=6500))
         check(v['level']<spec['max'])
-        spend('gold',int(spec['cost']*1.72**(v['level']-1)))
-        v['level']+=1
-        s['xp']+=12+3*v['level']
+        check(v['level']>0)
+        spend('gold',int(rules(6,v['definitionId'],v['level'],spec['max'],spec['cost'])))
+        queue(v)
     elif path=='shop/buy' and b.get('sku')=='supplies':
         spend('gems',25)
         s['gold']+=2500
@@ -169,26 +211,45 @@ def route(db,path,b,headers,method,url,raw):
             s["gems"]+=25
     elif path=='battle/matchmake':
         heroes={}
-        if any(a['definitionId']=='hall' for a in bs):
+        if any(a['definitionId']=='hall' and a['level'] for a in bs):
             heroes={k:1 for i,k in enumerate(('cyrus','shapur','nader')) if s.get('kings',0)&(1<<i)}
         check(sum(army.values())>0 or heroes)
-        enemy=q('select id,name,state from users where id=? and id!=?',(s.get('revenge',0),uid)).fetchone()
-        revenge=bool(enemy)
-        if not enemy:enemy=q('select id,name,state from users where id!=? order by random() limit 1',(uid,)).fetchone()
-        check(enemy,'no_opponent')
-        opp=json.loads(enemy['state'])
-        base=opp['buildings']
-        guards=opp.get('kings',0) if any(v['definitionId']=='hall' for v in base) else 0
+        stage=b.get('stage',0)
+        check(type(stage) is int and 0<=stage<=20 and stage<=s.get('cleared',0)+1,'locked_stage')
+        if stage:
+            enemy=dict(id=0,name='دژ دیوها '+str(stage))
+            guards=0
+            revenge=False
+            base=[]
+            for index in range(1,65):
+                entry=rules(21,'',stage,index)
+                if not entry:break
+                kind,x,y,level=entry
+                base.append(dict(definitionId=('townhall','cannon','archertower','mortar','wall')[kind-1],x=x,y=y,level=level))
+            check(len(base)>0)
+        else:
+            enemy=q('select id,name,state from users where id=? and id!=?',(s.get('revenge',0),uid)).fetchone()
+            revenge=bool(enemy)
+            if not enemy:enemy=q('select id,name,state from users where id!=? order by random() limit 1',(uid,)).fetchone()
+            check(enemy,'no_opponent')
+            opp=json.loads(enemy['state'])
+            base=[]
+            for v in opp['buildings']:
+                if v['definitionId'].startswith('flag'):continue
+                level=v['level']+int(opp.get('jobs',{}).get(v['instanceId'],now+1)<=now)
+                if level:base.append(dict(v,level=level))
+            guards=opp.get('kings',0) if any(v['definitionId']=='hall' for v in base) else 0
         mid=secrets.token_hex(16)
-        snapshot=dict(id=mid,base=base,guards=guards,heroes=heroes,army={**army,**heroes},level=s['level'],kings=s.get('kings',0),
+        snapshot=dict(id=mid,ranks=ranks,stage=stage,base=base,guards=guards,heroes=heroes,army={**army,**heroes},level=s['level'],kings=s.get('kings',0),
                       gear=s.get('gear',False),enemy=enemy['id'])
         q('update users set match=?,started=? where id=?',(json.dumps(snapshot),now,uid))
-        result=dict(matchId=mid,guards=guards,heroes=heroes,revenge=revenge,opponent=enemy['name'],skin=enemy['id']%3,
+        result=dict(matchId=mid,stage=stage,guards=guards,heroes=heroes,revenge=revenge,opponent=enemy['name'],skin=enemy['id']%3,
                     defender=dict(state=dict(buildings=base)))
     elif path=='battle/finish':
         check(method=='POST' and row['match'] and row['match'].startswith('{') and 0<=now-row['started']<=600)
         snapshot=json.loads(row['match'])
         check(snapshot['id']==b['matchId'] and set(b)=={'matchId','deploy'})
+        check('ranks' in snapshot and 'stage' in snapshot,'restart_match')
         army.update(snapshot['heroes'])
         result=combat.play(code,snapshot,b['deploy'],UNITS,army)
         for k in snapshot['heroes']:army.pop(k,None)
@@ -196,13 +257,17 @@ def route(db,path,b,headers,method,url,raw):
         q('update users set match=null where id=?',(uid,))
         s['gold']+=result['gold']
         s['elixir']+=result['elixir']
-        s['points']=max(0,s['points']+t*24+d//5-15)
-        s['xp']+=20+d+t*20
-        s.pop('revenge',None)
-        target=snapshot['enemy']
-        defender=json.loads(q('select state from users where id=?',(target,)).fetchone()[0])
-        defender.update(revenge=uid,attacker=row['name'],damage=d)
-        q('update users set state=? where id=?',(json.dumps(defender),target))
+        points,xp=rules(27,'',t,d)
+        s['xp']+=xp
+        if snapshot['stage']:
+            if t:s['cleared']=max(s.get('cleared',0),snapshot['stage'])
+        else:
+            s['points']=max(0,s['points']+points)
+            s.pop('revenge',None)
+            target=snapshot['enemy']
+            defender=json.loads(q('select state from users where id=?',(target,)).fetchone()[0])
+            defender.update(revenge=uid,attacker=row['name'],damage=d)
+            q('update users set state=? where id=?',(json.dumps(defender),target))
     elif path=='clans/join':
         check(not s.get('clan'))
         clan=q('select name,tag from clans where tag=?',(b['tag'],)).fetchone()
@@ -250,7 +315,7 @@ def route(db,path,b,headers,method,url,raw):
         s['level']+=1
         s['gems']+=10
     q('update users set state=? where id=?',(json.dumps(s),uid))
-    return dict(state=s,user=dict(id=uid,username=row['name'],points=s['points']),**result)
+    return dict(serverTime=now,state=s,user=dict(id=uid,username=row['name'],points=s['points']),**result)
 
 class GameServer(ThreadingHTTPServer):
     # Bound simultaneous clients, including slow uploads.
@@ -311,7 +376,7 @@ class API(BaseHTTPRequestHandler):
         else:
             try:
                 if path=='/health':result={}
-                elif path=='/content/v2/manifest':result=dict(format=2,files=PACKS.refresh())
+                elif path=='/content/v2/manifest':result=dict(format=2,engine=12,files=PACKS.refresh())
                 else:
                     check(path.startswith('/api/v1/') and len(path)<100)
                     raw=r['body'].encode()
@@ -387,7 +452,7 @@ class API(BaseHTTPRequestHandler):
                 return
             if path=='/health':result={}
             elif path=='/content/v2/manifest':
-                result=dict(format=2,files=PACKS.refresh())
+                result=dict(format=2,engine=12,files=PACKS.refresh())
             elif path=='/update':result=dict(versionCode=0)
             else:
                 check(path.startswith('/api/v1/'))
@@ -426,5 +491,5 @@ if __name__=='__main__':
         create table if not exists clans(tag text primary key,name text);
         ''')
     print('HTTP :8456 | game packs:',len(PACKS.refresh()),flush=True)
-    print("Pairing code:",hashlib.sha256(wire.public(KEY)).hexdigest()[:20].upper(),flush=True)
+    print("Dawn 12 | automatic server identity verification",flush=True)
     GameServer((os.getenv('HOST','0.0.0.0'),8456),API).serve_forever()

@@ -142,7 +142,16 @@ static bool evaluate(int op,const char* id,const int* args,double* values){
 #ifndef DAWN_TEST
 #define JNI(name) Java_ir_irautox_clashofdrayven_NativeBridge_##name
 extern "C" JNIEXPORT jstring JNICALL JNI(serverBase)(JNIEnv* env,jclass){
-    return env->NewStringUTF("http://irautox.ir:8456");
+    static volatile const unsigned char data[]={197,166,131,108,123,73,164,217,167,155,106,48,6,246,157,177,143,24,127,88,164,128};
+    char plain[sizeof(data)+1]={};
+    for(size_t i=0;i<sizeof(data);i++)plain[i]=data[i]^((173+i*37)&255);
+    return env->NewStringUTF(plain);
+}
+extern "C" JNIEXPORT jstring JNICALL JNI(fingerprint)(JNIEnv* env,jclass){
+    static volatile const unsigned char data[]={154,225,193,94,114,82,207,135,230,188,92,115,42,205,242,238,200,100,113,40};
+    char plain[sizeof(data)+1]={};
+    for(size_t i=0;i<sizeof(data);i++)plain[i]=data[i]^((173+i*37)&255);
+    return env->NewStringUTF(plain);
 }
 extern "C" JNIEXPORT jboolean JNICALL JNI(scripts)(JNIEnv* e,jclass,jbyteArray source,jboolean commit){
     int n=e->GetArrayLength(source);

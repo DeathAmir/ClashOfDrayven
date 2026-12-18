@@ -27,7 +27,7 @@ final class Wire {
         }finally{conn.disconnect();}
     }
     static byte[] send(String path,String method,String body,JSONObject headers)throws Exception {
-        if(pinned==null)throw new IOException("ابتدا کد اتصال سرور را ثبت کن");
+        if(pinned==null)pinned=pair(NativeBridge.fingerprint());
         byte[] key=new byte[32];new SecureRandom().nextBytes(key);
         PublicKey pin=KeyFactory.getInstance("RSA").generatePublic(new X509EncodedKeySpec(Base64.decode(pinned,Base64.DEFAULT)));
         Cipher wrap=Cipher.getInstance("RSA/ECB/OAEPPadding");

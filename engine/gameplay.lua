@@ -19,8 +19,9 @@ local function battle(m,commands,stats,rule)
  local min,max,round=math.min,math.max,function(x) return math.floor(x+.5) end
  local army,base,frames,missiles={},{},{},{}
  for i,u in ipairs(commands) do
-  local hp=110+stats[u.id].power*6
-  army[i]={x=u.x,y=u.y,id=u.id,hp=hp,cap=hp,next=0,
+  local rank=m.ranks[u.id] or 1
+  local hp=110+stats[u.id].power*6+(rank-1)*65
+  army[i]={rank=rank,ability=u.ability,x=u.x,y=u.y,id=u.id,hp=hp,cap=hp,next=0,
            stats={rule(1,u.id)},fx={rule(9,u.id)}}
  end
  for i,v in ipairs(m.base) do
@@ -68,6 +69,19 @@ local function battle(m,commands,stats,rule)
   end
   for i,u in ipairs(army) do
    if u.hp>0 then
+    if u.ability and tick==8 then
+     local burst,heal,siege=rule(26,u.id,u.rank)
+     if heal>0 then
+      for _,ally in ipairs(army) do if ally.hp>0 then ally.hp=min(ally.cap,ally.hp+heal) end end
+     end
+     if burst>0 then
+      local j=closest(u,base)
+      if j then hit(base[j],burst,u.fx) end
+     end
+     if siege>0 then
+      for _,b in ipairs(base) do if #b.guards>0 then b.hp=max(0,b.hp-siege) end end
+     end
+    end
     if tick%20==0 then
      local r,heal,freeze,solar=rule(11,u.id)
      if heal>0 then
@@ -88,7 +102,7 @@ local function battle(m,commands,stats,rule)
      local step=min(d-u.stats[2],.25*u.stats[1]*((m.kings&4)>0 and 1.12 or 1))/d
      u.x,u.y=u.x+(b.x-u.x)*step,u.y+(b.y-u.y)*step
     elseif tick>=u.next then
-     local damage=rule(10,u.id,u.stats[3],m.kings&1,m.gear and 1 or 0,b.id=="wall" and 1 or 0)
+     local damage=rule(10,u.id,u.stats[3]*(1+(u.rank-1)*.08),m.kings&1,m.gear and 1 or 0,b.id=="wall" and 1 or 0)
      local travel=math.ceil(u.fx[2]*4)
      if travel>0 then missiles[#missiles+1]={due=tick+travel,b=b,damage=damage,fx=u.fx}
      else hit(b,damage,u.fx) end
@@ -129,9 +143,51 @@ local function battle(m,commands,stats,rule)
  local gold,elixir=rule(8,"",m.level,d,stars)
  return frames,d,stars,gold,elixir
 end
+local stages={
+ {{1,9,9,1},{2,6,9,1}},
+ {{1,9,9,1},{2,12,9,1},{3,6,9,1}},
+ {{1,9,9,1},{3,9,6,1},{2,9,12,1},{5,6,9,1}},
+ {{1,9,9,2},{2,9,12,2},{2,9,6,2},{5,6,9,2},{5,12,9,2}},
+ {{1,9,9,2},{2,6,9,2},{3,12,9,2},{3,9,6,2},{5,9,12,2}},
+ {{1,9,9,2},{3,12,9,2},{4,6,9,2},{2,9,6,2},{5,9,12,2}},
+ {{1,9,9,3},{2,9,6,3},{3,9,12,3},{2,6,9,3},{5,12,9,3},{5,6,6,3}},
+ {{1,9,9,3},{3,9,12,3},{4,9,6,3},{3,6,9,3},{3,12,9,3},{5,6,12,3}},
+ {{1,9,9,3},{2,6,9,3},{4,12,9,3},{2,9,6,3},{3,9,12,3},{5,6,6,3},{5,12,12,3}},
+ {{1,9,9,4},{3,12,9,4},{3,6,9,4},{2,9,6,4},{4,9,12,4},{2,12,6,4},{5,6,12,4},{5,12,12,4}},
+ {{1,9,9,4},{2,9,6,4},{4,9,12,4},{2,6,9,4},{4,12,9,4},{3,6,6,4},{5,12,12,4},{5,12,6,4}},
+ {{1,9,9,4},{3,9,12,4},{3,9,6,4},{2,6,9,4},{2,12,9,4},{4,6,12,4},{5,12,6,4},{5,12,12,4},{5,6,6,4}},
+ {{1,9,9,5},{2,6,9,5},{4,12,9,5},{2,9,6,5},{3,9,12,5},{4,6,6,5},{2,12,12,5},{5,6,12,5},{5,12,6,5}},
+ {{1,9,9,5},{4,12,9,5},{2,6,9,5},{2,9,6,5},{3,9,12,5},{3,12,6,5},{4,6,12,5},{5,12,12,5},{5,6,6,5},{5,14,9,5}},
+ {{1,9,9,5},{3,9,6,5},{2,9,12,5},{3,6,9,5},{4,12,9,5},{4,6,6,5},{2,12,12,5},{5,12,6,5},{5,6,12,5},{5,9,4,5}},
+ {{1,9,9,6},{2,9,12,6},{2,9,6,6},{3,6,9,6},{4,12,9,6},{4,6,12,6},{2,12,6,6},{3,12,12,6},{5,6,6,6},{5,9,14,6},{5,9,4,6}},
+ {{1,9,9,6},{4,6,9,6},{3,12,9,6},{2,9,6,6},{3,9,12,6},{4,6,6,6},{3,12,12,6},{2,6,12,6},{2,12,6,6},{5,4,9,6},{5,14,9,6},{5,9,4,6},{5,9,14,6}},
+ {{1,9,9,6},{3,12,9,6},{4,6,9,6},{2,9,6,6},{4,9,12,6},{3,12,6,6},{4,6,12,6},{2,12,12,6},{2,6,6,6},{5,14,9,6},{5,4,9,6},{5,9,4,6},{5,9,14,6}},
+ {{1,9,9,7},{2,9,6,7},{2,9,12,7},{3,6,9,7},{4,12,9,7},{4,6,6,7},{3,12,12,7},{2,12,6,7},{3,6,12,7},{4,9,4,7},{5,9,14,7},{5,4,9,7},{5,14,9,7},{5,4,7,7}},
+ {{1,9,9,7},{4,9,12,7},{2,9,6,7},{3,6,9,7},{2,12,9,7},{4,6,12,7},{3,12,6,7},{2,12,12,7},{4,6,6,7},{2,9,14,7},{3,9,4,7},{4,4,9,7},{5,14,9,7},{5,4,11,7},{5,14,7,7},{5,7,14,7}}
+}
 local function rules(op,id,a,b,c,d)
+ if op==21 then
+  local stage=stages[a]
+  if not stage or not stage[b] then return 0 end
+  local v=stage[b]
+  return v[1],v[2],v[3],v[4]
+ elseif op==22 then
+  if id=="wall" or id=="flag0" or id=="flag1" or id=="flag2" or id=="flag3" then return 0 end
+  return 30*a*a
+ elseif op==23 then return a>=5 and -1 or 50*a
+ elseif op==24 then return (a+59)//60
+ elseif op==25 then return a>=10 and -1 or 600*a
+ elseif op==26 then
+  if id=="cyrus" then return 200+40*a,0,0 end
+  if id=="shapur" then return 0,180+50*a,0 end
+  if id=="nader" then return 0,0,110+30*a end
+  return 0,0,0
+ elseif op==27 then return a*24+b//5-15,20+b+a*20
+ elseif op==28 then return 2+2*a
+ end
  if op==20 then return battle(a,b,c,rules) end
  if op==12 then
+  if id=="flag0" or id=="flag1" or id=="flag2" or id=="flag3" then return 1 end
   if id=="wall" then return a*12 end
   if id=="hall" or id=="clancastle" then return 1 end
   if id=="mortar" or id=="airdefense" then return a//2 end

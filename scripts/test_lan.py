@@ -35,7 +35,11 @@ for _ in range(2):
     call("buildings/move",dict(instanceId="new",x=-1,y=5),bad=True)
     moved=call("buildings/move",dict(instanceId="new",x=10,y=9))["state"]
     assert moved["buildings"][-1]["x"]==10 and moved["elixir"]==8500
+    call('buildings/upgrade',dict(instanceId='new'),bad=True)
+    assert moved['jobs']['new']>0
+    call('builders/skip',dict(instanceId='new',price=1))
     call('buildings/upgrade',dict(instanceId='new'))
+    call('builders/skip',dict(instanceId='new',price=2))
     call('army/train',dict(unitId='mage',count=1),bad=True)
     call('army/train',dict(unitId='ranger',count=2))
     call('shop/buy',dict(sku='hero_guardian'))
@@ -54,6 +58,7 @@ for _ in range(2):
     candidate=call('state')['state']
     candidate['buildings'].append(dict(instanceId='hall',definitionId='hall',x=3,y=4,level=1))
     won=call('state',dict(state=candidate),'PUT')['state']
+    won=call('builders/skip',dict(instanceId='hall',price=1))['state']
     won['buildings'].append(dict(instanceId='hall2',definitionId='hall',x=2,y=4,level=1))
     call('state',dict(state=won),'PUT',bad=True)
     call('chat/global',dict(message='hi'))
@@ -76,10 +81,19 @@ call('battle/finish',b,bad=True)
 session=sessions[0]
 revenge=call("battle/matchmake",{})
 assert revenge["revenge"] and revenge["opponent"]==name
+call('battle/matchmake',dict(stage=2),bad=True)
+raid=call('battle/matchmake',dict(stage=1))
+assert raid['defender']==call('battle/matchmake',dict(stage=1))['defender']
+raid=call('battle/matchmake',dict(stage=1))
+chosen=next(iter(raid['heroes']))
+r=call('battle/finish',dict(matchId=raid['matchId'],deploy=[dict(id=chosen,x=.48,y=.42,ability=True)]))
+assert r['stars'] and r['state']['cleared']==1
+assert call('battle/matchmake',dict(stage=2))['stage']==2
+assert call('heroes/upgrade',dict(hero=chosen,price=600))['state']['ranks'][chosen]==2
 a=zipfile.ZipFile('releases/Drayven.apk')
 assert not any('CLDRYPK' in name for name in a.namelist())
 files=json.load(urllib.request.urlopen(url+'/content/v2/manifest'))['files']
-assert len(files)==25
+assert len(files)==28
 import struct
 assert not any(v.startswith('assets/dawn/') for v in a.namelist())
 stream=io.BytesIO(a.read('assets/world.atlas'))
@@ -97,6 +111,6 @@ for name,item in files.items():
         data=entries[name]
         Image.open(io.BytesIO(data)).verify()
     assert hashlib.sha256(data).hexdigest()==item['hash']
-assert b'http://irautox.ir:8456' in a.read('lib/arm64-v8a/libIrAutoX.so')
+assert b'http://irautox.ir:8456' not in a.read('lib/arm64-v8a/libIrAutoX.so')
 assert json.load(urllib.request.urlopen(url+'/health'))['ok']
 print('Game API and bundled artwork match the content server')

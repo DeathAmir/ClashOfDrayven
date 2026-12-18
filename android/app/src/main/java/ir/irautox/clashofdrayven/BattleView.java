@@ -13,10 +13,11 @@ final class BattleView extends View {
     private final PackManager packs;private final GameModel model;private final Listener listener;private final String playerName;private final ArrayList<Enemy>enemies=new ArrayList<>();private final ArrayList<Fighter>fighters=new ArrayList<>();private final ArrayList<Card>cards=new ArrayList<>();private final Typeface dry;
     private String selected;private long started=System.currentTimeMillis(),lastFrame=System.nanoTime();private boolean ended=false,townHallDown=false,rewardApplied=false;private final RectF returnButton=new RectF();private int finalStars,finalDestruction,finalGold,finalElixir;
     BattleView(Context c,GameModel m,PackManager p,String n,Listener l){this(c,m,p,n,null,l);}
-    BattleView(Context context,GameModel model,PackManager packs,String playerName,JSONObject match,Listener listener){super(context);this.model=model;guards=match==null?0:match.optInt("guards");skin=match==null?0:match.optInt("skin");this.packs=packs;this.playerName=playerName==null?"فرمانده":playerName;this.listener=listener;this.dry=packs.font();setLayerType(View.LAYER_TYPE_SOFTWARE,null);setLayoutDirection(View.LAYOUT_DIRECTION_RTL);if(!createFromMatch(match))createEnemyBase();Collections.sort(enemies,(a,b)->Float.compare(a.y,b.y));setFocusable(true);}
+    BattleView(Context context,GameModel model,PackManager packs,String playerName,JSONObject match,Listener listener){super(context);this.model=model;demon=match!=null&&match.optInt("stage")>0;guards=match==null?0:match.optInt("guards");skin=match==null?0:match.optInt("skin");this.packs=packs;this.playerName=playerName==null?"فرمانده":playerName;this.listener=listener;this.dry=packs.font();setLayoutDirection(View.LAYOUT_DIRECTION_RTL);if(!createFromMatch(match))createEnemyBase();Collections.sort(enemies,(a,b)->Float.compare(a.y,b.y));setFocusable(true);}
     private boolean createFromMatch(JSONObject match){try{if(match==null)return false;JSONObject defender=match.optJSONObject("defender");JSONObject state=defender==null?null:defender.optJSONObject("state");JSONArray bs=state==null?null:state.optJSONArray("buildings");if(bs==null||bs.length()==0)return false;for(int i=0;i<bs.length()&&i<400;i++){JSONObject b=bs.getJSONObject(i);String id=b.optString("definitionId","townhall");int x=b.optInt("x",9),y=b.optInt("y",9),level=Math.max(1,b.optInt("level",1));float nx=.50f+(x-y)*.018f,ny=.17f+(x+y)*.0156f;enemies.add(new Enemy(id,nx,ny,level,NativeBridge.enemyHp(id,Math.max(model.level,level))));}return!enemies.isEmpty();}catch(Exception ex){enemies.clear();return false;}}
     private void createEnemyBase(){String[]ids={"townhall","cannon","archertower","goldmine","elixircollector","mortar","goldstorage","elixirstorage","barracks","armycamp","clancastle","airdefense"};float[][]pos={{.50f,.42f},{.29f,.33f},{.70f,.31f},{.37f,.56f},{.64f,.58f},{.50f,.25f},{.22f,.49f},{.78f,.49f},{.41f,.28f},{.59f,.29f},{.50f,.58f},{.76f,.28f}};for(int i=0;i<ids.length;i++)enemies.add(new Enemy(ids[i],pos[i][0],pos[i][1],Math.max(1,model.level/3),NativeBridge.enemyHp(ids[i],model.level)));}
     @Override protected void onDraw(Canvas c){super.onDraw(c);c.scale(densityScale(),densityScale());long n=System.nanoTime();float dt=Math.min(.05f,(n-lastFrame)/1_000_000_000f);lastFrame=n;if(!ended){if(model.online)playback(dt);else update(dt);}int w=logicalWidth(),h=logicalHeight();drawField(c,w,h);drawEnemies(c,w,h);drawFighters(c,w,h);drawShots(c,w,h);drawHits(c,w,h);drawTop(c,w,h);drawTroopBar(c,w,h);if(ended)drawResult(c,w,h);else{
+        drawAbilities(c,w,h);
         if(model.online&&response==null){
             send.set(w-236,h*.68f,w-24,h*.80f);
             p.setColor(0xff146953);c.drawRoundRect(send,14,14,p);
@@ -24,7 +25,41 @@ final class BattleView extends View {
         }
         postInvalidateOnAnimation();
     }}
+    private final RectF[] abilities={new RectF(),new RectF(),new RectF()};
+    private final String[] abilityNames={"ضربهٔ کوروش","درمان شاپور","تیر نادر"};
+    private void drawAbilities(Canvas c,int w,int h){
+        for(int i=0;i<3;i++)abilities[i].setEmpty();
+        if(busy||response!=null)return;
+        for(Fighter f:fighters){
+            int i=Arrays.asList(GameModel.royals).indexOf(f.id);
+            if(i<0||f.dead)continue;
+            RectF r=abilities[i];r.set(16,100+i*55,198,147+i*55);
+            p.setColor(f.ability?0xff25604d:0xff9a5b18);c.drawRoundRect(r,12,12,p);
+            text(c,f.ability?(model.online?"آمادهٔ اجرا":"استفاده شد"):abilityNames[i],r.centerX(),r.centerY()+6,15,Color.WHITE,Paint.Align.CENTER);
+        }
+    }
+    private boolean skillTap(float x,float y){
+        for(int i=0;i<3;i++)if(abilities[i].contains(x,y)){
+            for(Fighter f:fighters)if(f.id.equals(GameModel.royals[i])&&!f.dead&&!f.ability){
+                f.ability=true;sound("reward");
+                if(model.online)return true;
+                double[] effect=NativeBridge.skill(f.id,model.ranks.getOrDefault(f.id,1));
+                if(effect[1]>0)for(Fighter ally:fighters)if(!ally.dead)ally.hp=Math.min(ally.maxHp,ally.hp+(float)effect[1]);
+                Enemy nearest=null;double best=10;
+                for(Enemy e:enemies)if(!e.dead){
+                    double distance=Math.hypot(e.x-f.x,e.y-f.y);
+                    if(distance<best){nearest=e;best=distance;}
+                    if(effect[2]>0&&e.defense!=null&&e.defense[0]>0)e.hp=Math.max(0,e.hp-(float)effect[2]);
+                }
+                if(nearest!=null)nearest.hp=Math.max(0,nearest.hp-(float)effect[0]);
+                f.pulse=.55f;
+            }
+            return true;
+        }
+        return false;
+    }
     private float[] unitRows=new float[0],targetRows=new float[0];
+    private boolean demon;
     private int skin,frame,guards;
     private final ColorFilter[] tint={null,new LightingColorFilter(0xffbfdfff,0x00001020),new LightingColorFilter(0xffffb699,0x00200800)};
     private final RectF send=new RectF();
@@ -91,7 +126,7 @@ final class BattleView extends View {
             GameCatalog.UnitSpec u=GameCatalog.unit(f.id);
             int k=i*14;
             unitRows[k]=f.x;unitRows[k+1]=f.y;unitRows[k+2]=f.dead?0:f.hp;unitRows[k+3]=f.maxHp;
-            unitRows[k+4]=u.speed;unitRows[k+5]=u.range;unitRows[k+6]=u.damage;unitRows[k+7]=u.delay;
+            unitRows[k+4]=u.speed;unitRows[k+5]=u.range;unitRows[k+6]=u.damage*(1+.08f*(model.ranks.getOrDefault(f.id,1)-1));unitRows[k+7]=u.delay;
             unitRows[k+8]=f.cooldown;
             unitRows[k+9]=f.id.equals("healer")?1:f.id.equals("mist")?2:f.id.equals("guardian")?3:f.id.equals("breaker")?4:0;
             unitRows[k+10]=f.skillTimer;unitRows[k+11]=f.pulse;
@@ -263,7 +298,7 @@ final class BattleView extends View {
         c.drawBitmap(packs.effect(row,frame),null,new RectF(x-size/2,y-size*.66f,x+size/2,y+size*.34f),p);
     }
     private void drawEnemies(Canvas c,int w,int h){
-        float width=model.online?w*.037f:Math.min(w*.075f,h*.14f);
+        float width=demon?Math.min(w*.058f,h*.115f):model.online?w*.043f:Math.min(w*.075f,h*.14f);
         for(Enemy e:enemies){
             float x=e.x*w,y=e.y*h;
             if(e.dead){
@@ -271,7 +306,7 @@ final class BattleView extends View {
                 if(e.age<.64f)effect(c,1,(int)(e.age/.16f),x,y-width*e.age*.4f,width*1.35f);
                 continue;
             }
-            Bitmap b=packs.building(e.id);
+            Bitmap b=demon?packs.fortress(e.id):packs.building(e.id);
             p.setColor(Color.WHITE);
             if(skin!=0)p.setColorFilter(tint[skin]);
             if(b!=null)drawBitmapBottom(c,b,x,y+width*.24f,width);
@@ -334,7 +369,7 @@ final class BattleView extends View {
     private int destruction(){int dead=0;for(Enemy e:enemies)if(e.dead)dead++;return Math.round(dead*100f/enemies.size());}
     private void endBattle(){if(ended)return;ended=true;finalDestruction=destruction();finalStars=NativeBridge.battleStars(finalDestruction,townHallDown);int[]reward=NativeBridge.battleReward(model.level,finalDestruction,finalStars);finalGold=reward!=null&&reward.length>0?Math.max(0,reward[0]):0;finalElixir=reward!=null&&reward.length>1?Math.max(0,reward[1]):0;rewardApplied=true;invalidate();}
     private void drawResult(Canvas c,int w,int h){p.setColor(0xcc071014);c.drawRect(0,0,w,h,p);RectF panel=new RectF(w*.23f,h*.18f,w*.77f,h*.76f);p.setColor(0xff253740);c.drawRoundRect(panel,30,30,p);p.setColor(Color.WHITE);c.drawBitmap(packs.panel(2),null,panel,p);text(c,finalStars>=1?"پیروزی":"نبرد تمام شد",w/2f,h*.29f,30,Color.WHITE,Paint.Align.CENTER);drawStars(c,w/2f-55,h*.34f,finalStars,34,38);text(c,finalDestruction+"٪ تخریب",w/2f,h*.49f,20,Color.WHITE,Paint.Align.CENTER);text(c,model.online?"ثبت نتیجه با بازگشت به دهکده":"ذخیره در دهکده با بازگشت",w/2f,h*.57f,14,0xffe6f0e4,Paint.Align.CENTER);returnButton.set(w*.38f,h*.63f,w*.62f,h*.71f);p.setColor(0xffd9952c);c.drawRoundRect(returnButton,16,16,p);text(c,"بازگشت",returnButton.centerX(),returnButton.centerY()+6,15,Color.WHITE,Paint.Align.CENTER);}
-    @Override public boolean onTouchEvent(MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_DOWN)return true;float x=e.getX()/densityScale(),y=e.getY()/densityScale();if(victoryDelay>0&&!ended)return true;if(ended){if(returnButton.contains(x,y)&&rewardApplied){rewardApplied=false;listener.finishBattle(finalGold,finalElixir,finalStars,finalDestruction);}return true;}if(model.online){
+    @Override public boolean onTouchEvent(MotionEvent e){if(e.getAction()!=MotionEvent.ACTION_DOWN)return true;float x=e.getX()/densityScale(),y=e.getY()/densityScale();if(victoryDelay>0&&!ended)return true;if(ended){if(returnButton.contains(x,y)&&rewardApplied){rewardApplied=false;listener.finishBattle(finalGold,finalElixir,finalStars,finalDestruction);}return true;}if(skillTap(x,y))return true;if(model.online){
             if(busy||response!=null)return true;
             if(send.contains(x,y)){
                 if(fighters.isEmpty()){((MainActivity)getContext()).cancelRaid();return true;}
@@ -342,7 +377,7 @@ final class BattleView extends View {
                 JSONArray commands=new JSONArray();
                 for(Fighter f:fighters){
                     Map<String,Object> cmd=new HashMap<>();
-                    cmd.put("id",f.id);cmd.put("x",f.x);cmd.put("y",f.y);commands.put(new JSONObject(cmd));
+                    cmd.put("ability",f.ability);cmd.put("id",f.id);cmd.put("x",f.x);cmd.put("y",f.y);commands.put(new JSONObject(cmd));
                 }
                 ((MainActivity)getContext()).resolveRaid(this,commands);return true;
             }
@@ -352,7 +387,7 @@ final class BattleView extends View {
     private void drawBitmapBottom(Canvas c,Bitmap b,float cx,float bottom,float max){float scale=Math.min(max/Math.max(1,b.getWidth()),max/Math.max(1,b.getHeight()));float ww=b.getWidth()*scale,hh=b.getHeight()*scale;c.drawBitmap(b,null,new RectF(cx-ww/2,bottom-hh,cx+ww/2,bottom),p);}
     private void text(Canvas c,String s,float x,float y,float size,int color,Paint.Align align){p.setShader(null);p.setTypeface(dry);p.setColor(color);p.setTextSize(size);p.setTextAlign(align);c.drawText(s,x,y,p);}
     private static final class Enemy{final String id;final float x,y,maxHp;final int level;final float[] defense;float hp,cooldown,age;boolean dead;Enemy(String id,float x,float y,int level,float hp){this.id=id;this.x=x;this.y=y;this.level=level;this.hp=hp;this.maxHp=hp;defense=NativeBridge.buildingCombat(id,level);}}
-    private static final class Fighter{final double[] style;final String id;float x,y,cooldown,hp=150,maxHp,skillTimer,pulse,age,strike,tx,ty;char dir='f';boolean dead;Fighter(String id,float x,float y){style=NativeBridge.strike(id);this.id=id;this.x=x;this.y=y;GameCatalog.UnitSpec u=GameCatalog.unit(id);if(u!=null)hp=110+u.power*6;maxHp=hp;}}
+    private static final class Fighter{final double[] style;final String id;float x,y,cooldown,hp=150,maxHp,skillTimer,pulse,age,strike,tx,ty;char dir='f';boolean dead,ability;Fighter(String id,float x,float y){style=NativeBridge.strike(id);this.id=id;this.x=x;this.y=y;GameCatalog.UnitSpec u=GameCatalog.unit(id);if(u!=null)hp=110+u.power*6;maxHp=hp;}}
     private static final class Card{final String id;final RectF rect;Card(String id,RectF rect){this.id=id;this.rect=new RectF(rect);}}
 
     private float densityScale(){return Math.max(.01f,Math.min(getWidth()/1080f,getHeight()/610f));}

@@ -6,6 +6,9 @@ from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 def load(root):
     path=root/'transport.pem'
+    testing=os.getenv('LOCAL_TEST')=='1' and os.getenv('HOST')=='127.0.0.1'
+    if not path.exists() and not testing:
+        raise SystemExit('Existing transport.pem required beside DawnServer.exe or in STATE_DIRECTORY. No new key created.')
     if not path.exists():
         key=rsa.generate_private_key(public_exponent=65537,key_size=3072)
         buf=key.private_bytes(serialization.Encoding.PEM,serialization.PrivateFormat.PKCS8,serialization.NoEncryption())
@@ -13,6 +16,8 @@ def load(root):
             stream.write(buf)
     key=serialization.load_pem_private_key(path.read_bytes(),password=None)
     if not isinstance(key,rsa.RSAPrivateKey) or key.key_size!=3072:raise ValueError("Invalid transport.pem")
+    if not testing and hashlib.sha256(public(key)).hexdigest()[:20].upper()!='736B34D73FC7CCA65F6D':
+        raise SystemExit('Wrong transport.pem for Dawn 12; restore your original key.')
     return key
 
 def public(key):

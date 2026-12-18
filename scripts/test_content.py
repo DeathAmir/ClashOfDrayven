@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory(prefix='Dawn server ') as folder:
                 break
             except OSError:time.sleep(.2)
         else:raise TimeoutError('No server response')
-        assert len(first)==25, first
+        assert len(first)==28, first
         for name,entry in first.items():
             raw=(tmp/'gameplay.lua').read_text(encoding='utf-8').replace('-- extensions','').encode() if name=='gameplay' else (target/(name+('.lua' if name=='rules' else '.webp'))).read_bytes()
             assert entry['hash']==hashlib.sha256(raw).hexdigest()

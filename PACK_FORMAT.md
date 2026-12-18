@@ -1,10 +1,10 @@
-# Dawn 11 packs
+# Dawn 12 packs
 
-The server ships 23 WebP images and an editable rules.lua table. Preserve the sheet layout and filenames. See [server instructions](server/README.txt).
+The server ships 26 WebP images and an editable rules.lua table. Preserve the sheet layout and filenames. See [server instructions](server/README.txt).
 
 GET /content/v2/manifest returns the uncompressed byte count and SHA-256 for each asset. The client requests only missing revisions at /content/v2/pack/{name}/{hash}. Each response is a single zlib stream. The client validates the decoded length, digest and image dimensions, then commits the active set after all files pass. On failure it keeps the last set. The packaged rules.z and downloaded Lua cache remain compressed. The client uses its own bundled images when overrides disappear.
 
-Game packets use an authenticated encrypted envelope over HTTP. See server/README.txt for pairing.
+Game packets use an authenticated encrypted envelope over HTTP. See server/README.txt for automatic verification.
 
 ## 10
 The 2×2 WebP sheets use row-major cells.

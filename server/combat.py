@@ -12,6 +12,8 @@ def play(code,match,commands,units,army):
         if not (type(x) in (int,float) and type(y) in (int,float) and .06<=x<=.94 and .13<=y<=.79
                 and army.get(k,0)>0 and match['army'].get(k,0)>0):
             raise ValueError('invalid_deployment')
+        if type(cmd.get('ability',False))!=bool or (cmd.get('ability') and k not in match['heroes']):
+            raise ValueError('invalid_ability')
         army[k]-=1
         match['army'][k]-=1
     match['base'].sort(key=lambda v:v['x']+v['y'])

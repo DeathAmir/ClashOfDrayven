@@ -1,0 +1,49 @@
+#!/bin/bash
+set -eu
+export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+mkdir -p captures
+echo 'no' | avdmanager create avd --force -n dawn12 -k 'system-images;android-32;default;x86_64' -d pixel_4
+emulator @dawn12 -no-window -gpu swiftshader_indirect -noaudio -no-snapshot -no-boot-anim -memory 2048 >captures/boot.log 2>&1 &
+emu=$!
+trap 'adb logcat -d -b crash > captures/crash.log; kill "$emu" || true' EXIT
+timeout 150 adb wait-for-device
+for i in $(seq 1 90); do
+    if [ "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1 ]; then break; fi
+    sleep 2
+done
+adb shell input keyevent 82
+adb install releases/Drayven.apk
+adb shell am start -W -n ir.irautox.clashofdrayven/.MainActivity
+capture(){
+    adb exec-out screencap -p > "captures/$1.png"
+    adb shell pidof ir.irautox.clashofdrayven
+}
+sleep 7
+capture start
+for i in $(seq 1 16);do
+    adb shell uiautomator dump /sdcard/screen.xml >/dev/null 2>&1 || true
+    adb exec-out cat /sdcard/screen.xml >screen.xml
+    if grep -q 'آرتمیس' screen.xml; then break; fi
+    sleep 2
+done
+capture tutorial
+grep -q 'آرتمیس' screen.xml
+for i in 1 2 3 4; do
+    adb shell uiautomator dump /sdcard/screen.xml >/dev/null
+    adb exec-out cat /sdcard/screen.xml >screen.xml
+    coords=$(python3 - <<'PY'
+import re,xml.etree.ElementTree as ET
+for v in ET.parse("screen.xml").iter('node'):
+    if v.get("class")=="android.widget.Button":
+        a,b,c,d=map(int,re.findall('[0-9]+',v.get('bounds')))
+        print((a+c)//2,(b+d)//2)
+        break
+PY
+)
+    adb shell input tap $coords
+    sleep .5
+done
+sleep 2
+capture invasion
+sleep 5
+capture revenge

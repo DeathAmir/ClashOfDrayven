@@ -27,7 +27,7 @@ jobs:
           python scripts/test_content.py dist/DawnServer
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Windows-x64-11
+          name: Dawn-Windows-x64-12
           path: dist/DawnServer/
           if-no-files-found: error
   build:
@@ -56,6 +56,7 @@ jobs:
           sudo systemd-analyze verify /tmp/drayven.service
           python -m pip install pillow lupa==2.6 cryptography
           python scripts/test_payment.py
+          python scripts/test_campaign.py
           python scripts/test_content.py
           cp -r android/app/src/main/assets/dawn server/content
           cp engine/rules.lua server/content/
@@ -65,12 +66,12 @@ jobs:
           python scripts/test_wire.py server
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Android-11
+          name: Dawn-Android-12
           path: releases/Drayven.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
-          name: Dawn-Server-11
+          name: Dawn-Server-12
           path: |
             server/*.py
             server/catalog.json
@@ -84,3 +85,22 @@ jobs:
             server/content/*.webp
             server/content/rules.lua
             LICENSE
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run APK on Android 12L
+        run: |
+          sudo setfacl -m u:"$USER":rw /dev/kvm
+          sdkmanager 'emulator' 'platform-tools' 'system-images;android-32;default;x86_64'
+          bash scripts/emulator-smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: Android-smoke-12
+          path: captures/
